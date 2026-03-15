@@ -236,7 +236,7 @@ hunt:
         wait_after_ms: 300
         repeat: true
     soft_reset:
-      - buttons: ["L", "R", "START"]
+      - buttons: ["L", "R", "SELECT", "START"]
         hold_ms: 500
         wait_after_ms: 3000
 )");
@@ -256,7 +256,7 @@ hunt:
     EXPECT_EQ(config.actions.at("title_screen")[0].holdMs, 150);
 
     ASSERT_TRUE(config.actions.find("soft_reset") != config.actions.end());
-    EXPECT_EQ(config.actions.at("soft_reset")[0].buttons.size(), 3u);
+    EXPECT_EQ(config.actions.at("soft_reset")[0].buttons.size(), 4u);
 
     EXPECT_TRUE(config.alert.consoleBeep);
     EXPECT_EQ(config.onStuck.action, "soft_reset");
