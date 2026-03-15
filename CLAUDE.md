@@ -75,7 +75,7 @@ FrameSource (abstract) → FramePreprocessor → GameStateFSM (abstract) → Shi
 Hardware constants:
 
 - Luma3DS InputRedirection: UDP port 4950, 20-byte packets, active-low buttons
-- Soft reset combo: `L|R|START = 0x0308`
+- Soft reset combo: `L|R|SELECT|START = 0x030C`
 - Button bitmask: A=0x001, B=0x002, SELECT=0x004, START=0x008, R=0x100, L=0x200
 
 ## Test Structure

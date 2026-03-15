@@ -157,7 +157,7 @@ namespace SH3DS::Strategy
         }
 
         // Force a soft reset
-        Input::InputCommand cmd = BuildInputCommand({ "L", "R", "START" });
+        Input::InputCommand cmd = BuildInputCommand({ "L", "R", "SELECT", "START" });
         return {
             { .action = Core::HuntAction::SendInput,
                 .reason = "stuck recovery: forcing soft reset",

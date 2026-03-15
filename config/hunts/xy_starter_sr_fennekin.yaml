@@ -197,7 +197,7 @@ actions:
       wait_after_ms: 1000
 
   pokemon_summary:
-    - buttons: ["L", "R", "START"]
+    - buttons: ["L", "R", "SELECT", "START"]
       hold_ms: 500
       wait_after_ms: 2000
 
