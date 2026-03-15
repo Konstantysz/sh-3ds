@@ -101,8 +101,9 @@ TEST(Button, BitValues)
 TEST(Button, SoftResetCombo)
 {
     uint32_t softReset = static_cast<uint32_t>(SH3DS::Input::Button::L) | static_cast<uint32_t>(SH3DS::Input::Button::R)
+                         | static_cast<uint32_t>(SH3DS::Input::Button::Select)
                          | static_cast<uint32_t>(SH3DS::Input::Button::Start);
-    EXPECT_EQ(softReset, 0x0308u);
+    EXPECT_EQ(softReset, 0x030Cu);
 }
 
 TEST(InputCommand, DefaultHasNoButtonsPressed)

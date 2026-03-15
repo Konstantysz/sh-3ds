@@ -191,13 +191,13 @@ TEST(SoftResetStrategy, UnknownButtonNameProducesZeroBits)
 
 TEST(SoftResetStrategy, MultipleKnownButtonsCombineCorrectly)
 {
-    // L + R + START used for soft reset = 0x0200 | 0x0100 | 0x0008 = 0x0308
-    auto config = MakeConfigWithAction("soft_reset", { "L", "R", "START" });
+    // L + R + SELECT + START used for soft reset = 0x0200 | 0x0100 | 0x0004 | 0x0008 = 0x030C
+    auto config = MakeConfigWithAction("soft_reset", { "L", "R", "SELECT", "START" });
     SH3DS::Strategy::SoftResetStrategy strategy(config);
 
     auto decision = strategy.Tick("soft_reset", std::chrono::milliseconds(0), std::nullopt);
     ASSERT_EQ(decision.decision.action, SH3DS::Core::HuntAction::SendInput);
     EXPECT_EQ(decision.command.buttonsPressed,
         static_cast<uint32_t>(SH3DS::Input::Button::L) | static_cast<uint32_t>(SH3DS::Input::Button::R)
-            | static_cast<uint32_t>(SH3DS::Input::Button::Start));
+            | static_cast<uint32_t>(SH3DS::Input::Button::Select) | static_cast<uint32_t>(SH3DS::Input::Button::Start));
 }
