@@ -9,6 +9,7 @@
 #include "Input/Luma3DSInputAdapter.h"
 #include "Input/MockInputAdapter.h"
 #include "Kappa/Logger.h"
+#include "Strategy/SoftResetStrategy.h"
 #include "Vision/DominantColorDetector.h"
 
 #include <filesystem>
@@ -41,7 +42,9 @@ namespace SH3DS::App
             pipeline.shinyCheckState,
             pipeline.totalFrames,
             pipeline.targetFps,
-            recordPath);
+            recordPath,
+            std::move(pipeline.inputAdapter),
+            std::move(pipeline.strategy));
     }
 
     SH3DSDebugApp::PipelineComponents SH3DSDebugApp::BuildPipeline(const std::string &hardwareConfigPath,
@@ -120,6 +123,12 @@ namespace SH3DS::App
         }
 
         pipeline.targetFps = static_cast<float>(hardwareConfig.orchestrator.targetFps);
+
+        // Create hunt strategy (live mode only — replay has no automation)
+        if (replaySourcePath.empty())
+        {
+            pipeline.strategy = std::make_unique<Strategy::SoftResetStrategy>(Core::ToHuntConfig(unifiedConfig));
+        }
 
         // Create input adapter — dry-run keeps Mock, otherwise connect to real 3DS
         if (hardwareConfig.orchestrator.dryRun)

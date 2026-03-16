@@ -22,7 +22,9 @@ namespace SH3DS::App
         std::string shinyCheckState,
         size_t totalFrames,
         float targetFps,
-        std::string recordPath)
+        std::string recordPath,
+        std::unique_ptr<Input::InputAdapter> inputAdapterArg,
+        std::unique_ptr<Strategy::HuntStrategy> strategyArg)
         : source(std::move(source)),
           seeker(seeker),
           screenDetector(std::move(screenDetector)),
@@ -33,7 +35,9 @@ namespace SH3DS::App
           shinyCheckState(std::move(shinyCheckState)),
           playback(totalFrames, targetFps),
           isLiveSource(seeker == nullptr),
-          recordPath(std::move(recordPath))
+          recordPath(std::move(recordPath)),
+          inputAdapter(std::move(inputAdapterArg)),
+          strategy(std::move(strategyArg))
     {
         // Initialize ImGui
         IMGUI_CHECKVERSION();

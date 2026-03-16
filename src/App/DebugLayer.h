@@ -7,8 +7,10 @@
 #include "Core/Constants.h"
 #include "Core/Types.h"
 #include "FSM/GameStateFSM.h"
+#include "Input/InputAdapter.h"
 #include "Kappa/Layer.h"
 #include "PlaybackController.h"
+#include "Strategy/HuntStrategy.h"
 #include "Vision/ShinyDetector.h"
 
 #include <opencv2/videoio.hpp>
@@ -48,6 +50,8 @@ namespace SH3DS::App
          * @param totalFrames Total number of frames in replay source (0 for live).
          * @param targetFps Target playback FPS.
          * @param recordPath Output path for recording live frames (e.g. "rec.avi"). Empty = no recording.
+         * @param inputAdapter Input adapter for 3DS (null in replay mode or dry-run).
+         * @param strategy Hunt strategy (null in replay mode).
          */
         DebugLayer(GLFWwindow *window,
             std::unique_ptr<Capture::FrameSource> source,
@@ -60,7 +64,9 @@ namespace SH3DS::App
             std::string shinyCheckState,
             size_t totalFrames,
             float targetFps,
-            std::string recordPath = "");
+            std::string recordPath = "",
+            std::unique_ptr<Input::InputAdapter> inputAdapter = nullptr,
+            std::unique_ptr<Strategy::HuntStrategy> strategy = nullptr);
 
         ~DebugLayer() override;
 
@@ -103,6 +109,21 @@ namespace SH3DS::App
          * @brief Renders the playback controls bar (scrubber in replay mode, LIVE badge in live mode).
          */
         void RenderPlaybackControls();
+
+        /**
+         * @brief Executes an automation decision — send input, alert, or abort.
+         * @note Must NOT sleep. Hold timing is deferred via pendingRelease/releaseAt.
+         */
+        void ExecuteAutomationDecision(const Strategy::StrategyDecision &decision);
+
+        /** @brief Checks FSM watchdog and calls StopAutomation() if stuck. */
+        void HandleAutomationWatchdog();
+
+        /** @brief Shared Stop sequence: clears automationRunning, sends ReleaseAll, clears pendingRelease. */
+        void StopAutomation();
+
+        /** @brief Returns timestamped path: screenshots/shiny_YYYYMMDD_HHMMSS.png */
+        std::string MakeScreenshotPath() const;
 
         // Pipeline components
         std::unique_ptr<Capture::FrameSource> source;             ///< Frame source (streaming)
@@ -152,6 +173,14 @@ namespace SH3DS::App
         std::string recordPath;      ///< Output file path; empty = no recording
         cv::VideoWriter videoWriter; ///< Writes raw frames to file
         bool isRecording = false;    ///< True once VideoWriter is open
+
+        // Automation
+        std::unique_ptr<Input::InputAdapter> inputAdapter; ///< 3DS input adapter (null in replay mode)
+        std::unique_ptr<Strategy::HuntStrategy> strategy;  ///< Hunt strategy (null in replay mode)
+        bool automationRunning = false;                    ///< True when automation loop is active
+        uint64_t watchdogStuckCount = 0;                   ///< Watchdog stops this session
+        bool pendingRelease = false;                       ///< ReleaseAll() is scheduled
+        std::chrono::steady_clock::time_point releaseAt;   ///< When to send ReleaseAll()
 
         // Frame dimensions (for display)
         int rawWidth = 0;                             ///< Raw frame width
