@@ -6,6 +6,7 @@
 
 #include <array>
 #include <chrono>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -53,6 +54,16 @@ namespace SH3DS::Core
     };
 
     /**
+     * @brief Alert configuration on shiny found.
+     */
+    struct AlertConfig
+    {
+        bool consoleBeep = true;        ///< Whether to beep the console
+        bool saveScreenshot = true;     ///< Whether to save screenshot on shiny found
+        std::string logLevel = "error"; ///< Log level for alerts
+    };
+
+    /**
      * @brief Orchestrator runtime configuration.
      */
     struct OrchestratorConfig
@@ -67,6 +78,9 @@ namespace SH3DS::Core
         int logRotationMb = 50;                  ///< Log rotation size in megabytes
         int logMaxFiles = 5;                     ///< Maximum number of log files
         std::string shinyRoi = "pokemon_sprite"; ///< ROI name used for shiny detection (from hunt config)
+        AlertConfig alert;                       ///< Beep/screenshot behaviour on shiny found.
+        /// If set, called once per tick before processing. Return false to stop the loop.
+        std::function<bool()> stopPredicate; ///< nullptr = run forever.
     };
 
     /**
@@ -157,16 +171,6 @@ namespace SH3DS::Core
         std::string action = "soft_reset"; ///< Action to take on recovery
         int maxRetries = 5;                ///< Maximum number of retries
         int maxConsecutive = 10;           ///< Maximum number of consecutive recoveries
-    };
-
-    /**
-     * @brief Alert configuration on shiny found.
-     */
-    struct AlertConfig
-    {
-        bool consoleBeep = true;        ///< Whether to beep the console
-        bool saveScreenshot = true;     ///< Whether to save screenshot on shiny found
-        std::string logLevel = "error"; ///< Log level for alerts
     };
 
     /**

@@ -61,6 +61,12 @@ namespace SH3DS::Pipeline
         {
             while (running)
             {
+                if (config.stopPredicate && !config.stopPredicate())
+                {
+                    LOG_DEBUG("stopPredicate returned false — stopping loop");
+                    break;
+                }
+
                 const auto tickStart = std::chrono::steady_clock::now();
 
                 MainLoopTick();
