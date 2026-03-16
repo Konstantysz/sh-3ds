@@ -78,10 +78,9 @@ namespace SH3DS::Input
         uint16_t connectedPort = 0;   ///<
         bool connected = false;       ///<
 
-        // IMPORTANT: keepaliveThread must be declared BEFORE sendMutex.
-        // Destruction order is reverse-declaration; jthread joins before mutex destructs,
-        // preventing deadlock.
-        std::jthread keepaliveThread; ///< Auto-joins on destruction.
+        // keepaliveThread is joined explicitly in the destructor body (before sendMutex
+        // is locked for socket cleanup), so declaration order does not affect safety.
+        std::jthread keepaliveThread; ///< Explicitly joined in destructor.
         mutable std::mutex sendMutex; ///< Guards udpSocket and connected.
 
 #ifdef _WIN32

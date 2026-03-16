@@ -36,10 +36,13 @@ namespace SH3DS::Input
 
     Luma3DSInputAdapter::~Luma3DSInputAdapter()
     {
-        // keepaliveThread destructs first (declared before sendMutex),
-        // joins before mutex is destroyed — no deadlock.
+        // Signal the keepalive thread to stop, then join it before touching the socket.
+        // request_stop() is safe on a never-started jthread (no-op).
+        // We join explicitly here (while sendMutex is NOT held) so the thread can
+        // complete any in-flight Send() that needs the mutex.
         keepaliveThread.request_stop();
-        keepaliveThread.join();
+        if (keepaliveThread.joinable())
+            keepaliveThread.join();
 
         std::lock_guard lock(sendMutex);
         connected = false;
