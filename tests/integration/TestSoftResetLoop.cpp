@@ -28,6 +28,10 @@ TEST(SoftResetLoop, SendsResetComboWithinOneFullCycle)
     const auto imagesPath = kRepo / "video_replays/fennekin_normal/images";
     const auto huntCfgPath = kRepo / "config/hunts/xy_starter_sr_fennekin.yaml";
 
+    if (!std::filesystem::exists(huntCfgPath))
+    {
+        GTEST_SKIP() << "Hunt config not found at " << huntCfgPath << " — skipping soft-reset loop test.";
+    }
     if (!std::filesystem::exists(imagesPath) || std::filesystem::is_empty(imagesPath))
     {
         GTEST_SKIP() << "Replay frames not found at " << imagesPath << " — skipping soft-reset loop test.";
@@ -38,7 +42,7 @@ TEST(SoftResetLoop, SendsResetComboWithinOneFullCycle)
 
     auto frameSource = SH3DS::Capture::FileFrameSource::CreateFileFrameSource(imagesPath, 0.0);
     ASSERT_TRUE(frameSource) << "Failed to create FileFrameSource";
-    ASSERT_TRUE(frameSource->Open()) << "Failed to open FileFrameSource";
+    // Note: do not call frameSource->Open() here — Orchestrator::Run() opens the source internally.
 
     auto screenDetector = SH3DS::Capture::ScreenDetector::CreateScreenDetector();
 
