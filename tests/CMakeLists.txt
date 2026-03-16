@@ -74,6 +74,9 @@ target_link_libraries(TestVideoFrameSource PRIVATE SH3DS::Capture)
 sh3ds_add_test(TestMjpegFrameSource unit/TestMjpegFrameSource.cpp)
 target_link_libraries(TestMjpegFrameSource PRIVATE SH3DS::Capture)
 
+sh3ds_add_test(TestLuma3DSInputAdapter unit/TestLuma3DSInputAdapter.cpp)
+target_link_libraries(TestLuma3DSInputAdapter PRIVATE SH3DS::Input)
+
 sh3ds_add_test(TestScreenDetector unit/TestScreenDetector.cpp)
 target_link_libraries(TestScreenDetector PRIVATE SH3DS::Capture)
 
