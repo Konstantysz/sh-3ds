@@ -4,6 +4,13 @@
 #include "TextureUploader.h"
 #include "Vision/ColorImprovement.h"
 
+#include <opencv2/imgcodecs.hpp>
+
+#include <ctime>
+#include <filesystem>
+#include <format>
+#include <iostream>
+
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 
@@ -285,6 +292,121 @@ namespace SH3DS::App
             {
                 currentShinyResult = detector->Detect(it->second);
             }
+        }
+
+        // TODO: extract shared PipelineProcessor (warp→FSM→detect→strategy)
+        // used by both DebugLayer and Orchestrator, eliminating duplicated pipeline logic
+        if (automationRunning && strategy)
+        {
+            // Drain pending ReleaseAll before issuing new commands
+            if (pendingRelease && std::chrono::steady_clock::now() >= releaseAt)
+            {
+                if (inputAdapter && inputAdapter->IsConnected())
+                    inputAdapter->ReleaseAll();
+                pendingRelease = false;
+            }
+
+            // Use authoritative FSM source — same as Orchestrator::MainLoopTick()
+            const auto automationDecision =
+                strategy->Tick(fsm->GetCurrentState(), fsm->GetTimeInCurrentState(), currentShinyResult);
+
+            ExecuteAutomationDecision(automationDecision);
+            HandleAutomationWatchdog();
+        }
+    }
+
+    void DebugLayer::StopAutomation()
+    {
+        automationRunning = false;
+        if (inputAdapter && inputAdapter->IsConnected())
+            inputAdapter->ReleaseAll();
+        pendingRelease = false;
+    }
+
+    // TODO: move to free function in Core/ or Pipeline/ to eliminate duplication with Orchestrator
+    std::string DebugLayer::MakeScreenshotPath() const
+    {
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t t = std::chrono::system_clock::to_time_t(now);
+        std::tm tm{};
+#ifdef _WIN32
+        ::localtime_s(&tm, &t);
+#else
+        ::localtime_r(&t, &tm);
+#endif
+        std::filesystem::create_directories("screenshots");
+        return std::format("screenshots/shiny_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.png",
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec);
+    }
+
+    void DebugLayer::ExecuteAutomationDecision(const Strategy::StrategyDecision &strategyDecision)
+    {
+        // IMPORTANT: must NOT sleep — this runs on the render thread.
+        // Hold timing is handled by pendingRelease + releaseAt, drained each ProcessFrame.
+        const auto &decision = strategyDecision.decision;
+        const auto &command = strategyDecision.command;
+
+        switch (decision.action)
+        {
+        case Core::HuntAction::SendInput:
+            if (inputAdapter && inputAdapter->IsConnected())
+            {
+                inputAdapter->Send(command);
+                if (decision.delay.count() > 0)
+                {
+                    pendingRelease = true;
+                    releaseAt = std::chrono::steady_clock::now() + decision.delay;
+                }
+            }
+            LOG_DEBUG("Input: {} (buttons=0x{:04X})", decision.reason, command.buttonsPressed);
+            break;
+
+        case Core::HuntAction::AlertShiny:
+            LOG_CRITICAL("*** SHINY FOUND! *** {}", decision.reason);
+            if (!currentTopScreen.empty())
+            {
+                const auto screenshotPath = MakeScreenshotPath();
+                if (cv::imwrite(screenshotPath, currentTopScreen))
+                    LOG_INFO("Screenshot saved: {}", screenshotPath);
+                else
+                    LOG_WARN("Failed to save screenshot to '{}'", screenshotPath);
+            }
+            // Note: ::Beep(880, 1000) blocks render thread for 1s — acceptable since automation stops
+#ifdef _WIN32
+            ::Beep(880, 1000);
+#else
+            std::cerr << '\a' << std::flush;
+#endif
+            StopAutomation();
+            break;
+
+        case Core::HuntAction::Abort:
+            LOG_ERROR("ABORT: {}", decision.reason);
+            StopAutomation();
+            break;
+
+        case Core::HuntAction::CheckShiny:
+        case Core::HuntAction::Wait:
+        case Core::HuntAction::Reset:
+            break;
+        }
+    }
+
+    void DebugLayer::HandleAutomationWatchdog()
+    {
+        if (fsm->IsStuck())
+        {
+            ++watchdogStuckCount;
+            LOG_WARN(
+                "Watchdog: FSM stuck in '{}' for {}ms", fsm->GetCurrentState(), fsm->GetTimeInCurrentState().count());
+            LOG_ERROR("ABORT: watchdog detected stuck FSM state");
+            // strategy->OnStuck() not called — matches Orchestrator::HandleWatchdog() behaviour
+            StopAutomation();
         }
     }
 
