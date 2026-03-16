@@ -550,6 +550,48 @@ namespace SH3DS::App
             ImGui::TextDisabled("No detection result");
         }
 
+        ImGui::Separator();
+
+        const bool canAutomate = isLiveSource && strategy != nullptr;
+
+        if (!canAutomate)
+        {
+            ImGui::BeginDisabled();
+            ImGui::Button("Automation");
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Automation requires live mode + hunt strategy");
+        }
+        else if (!automationRunning)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.8f, 0.3f, 1.0f));
+            if (ImGui::Button(">> Start"))
+            {
+                fsm->Reset();
+                strategy->Reset();
+                watchdogStuckCount = 0;
+                automationRunning = true;
+            }
+            ImGui::PopStyleColor(2);
+        }
+        else
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.2f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.3f, 0.3f, 1.0f));
+            if (ImGui::Button("[] Stop"))
+                StopAutomation();
+            ImGui::PopStyleColor(2);
+        }
+
+        if (strategy)
+        {
+            const auto stats = strategy->Stats();
+            ImGui::Text("Encounters: %llu", static_cast<unsigned long long>(stats.encounters));
+            if (watchdogStuckCount > 0)
+                ImGui::Text("Watchdog: %llu recoveries", static_cast<unsigned long long>(watchdogStuckCount));
+        }
+
         ImGui::End();
     }
 
