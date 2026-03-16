@@ -20,6 +20,7 @@ target_link_libraries(
     SH3DS::Capture
     SH3DS::FSM
     SH3DS::Input
+    SH3DS::Strategy
     SH3DS::Vision
     Kappa
     imgui::imgui
