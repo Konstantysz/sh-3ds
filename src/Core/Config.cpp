@@ -459,7 +459,6 @@ namespace SH3DS::Core
             {
                 config.alert.consoleBeep = alert["console_beep"].as<bool>(true);
                 config.alert.saveScreenshot = alert["save_screenshot"].as<bool>(true);
-                config.alert.logLevel = alert["log_level"].as<std::string>("error");
             }
 
             if (auto recovery = hunt["recovery"])
@@ -598,7 +597,6 @@ namespace SH3DS::Core
         {
             config.alert.consoleBeep = alert["console_beep"].as<bool>(true);
             config.alert.saveScreenshot = alert["save_screenshot"].as<bool>(true);
-            config.alert.logLevel = alert["log_level"].as<std::string>("error");
         }
 
         if (auto recovery = root["recovery"])

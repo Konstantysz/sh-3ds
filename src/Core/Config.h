@@ -58,9 +58,8 @@ namespace SH3DS::Core
      */
     struct AlertConfig
     {
-        bool consoleBeep = true;        ///< Whether to beep the console
-        bool saveScreenshot = true;     ///< Whether to save screenshot on shiny found
-        std::string logLevel = "error"; ///< Log level for alerts
+        bool consoleBeep = true;    ///< Whether to beep the console speaker on shiny found.
+        bool saveScreenshot = true; ///< Whether to save a screenshot on shiny found.
     };
 
     /**

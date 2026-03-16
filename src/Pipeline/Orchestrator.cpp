@@ -47,7 +47,6 @@ namespace SH3DS::Pipeline
 #else
         ::localtime_r(&t, &tm);
 #endif
-        std::filesystem::create_directories("screenshots");
         return std::format("screenshots/shiny_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.png",
             tm.tm_year + 1900,
             tm.tm_mon + 1,
@@ -161,12 +160,13 @@ namespace SH3DS::Pipeline
             if (now - lastStatsPrintTime >= std::chrono::seconds(30))
             {
                 const auto elapsedS = std::chrono::duration_cast<std::chrono::seconds>(now - startTime).count();
+                const auto stratStats = strategy->Stats();
                 const double resetsPerHour =
                     (elapsedS > 0)
-                        ? (static_cast<double>(strategy->Stats().encounters) * 3600.0 / static_cast<double>(elapsedS))
+                        ? (static_cast<double>(stratStats.encounters) * 3600.0 / static_cast<double>(elapsedS))
                         : 0.0;
                 LOG_INFO("Stats: {} resets, {:02d}:{:02d}:{:02d} elapsed, {:.1f} resets/h",
-                    strategy->Stats().encounters,
+                    stratStats.encounters,
                     elapsedS / 3600,
                     (elapsedS % 3600) / 60,
                     elapsedS % 60,
@@ -282,6 +282,7 @@ namespace SH3DS::Pipeline
             LOG_CRITICAL("*** SHINY FOUND! *** {}", decision.reason);
             if (config.alert.saveScreenshot && !lastWarpedTop.empty())
             {
+                std::filesystem::create_directories("screenshots");
                 const auto screenshotPath = MakeScreenshotPath();
                 if (cv::imwrite(screenshotPath, lastWarpedTop))
                     LOG_INFO("Screenshot saved: {}", screenshotPath);
