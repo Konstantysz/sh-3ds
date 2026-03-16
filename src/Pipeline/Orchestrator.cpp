@@ -3,8 +3,18 @@
 #include "Kappa/Logger.h"
 #include "Vision/ColorImprovement.h"
 
+#include <opencv2/imgcodecs.hpp>
+
 #include <chrono>
+#include <ctime>
+#include <filesystem>
+#include <format>
+#include <iostream>
 #include <thread>
+
+#ifdef _WIN32
+    #include <windows.h>
+#endif
 
 namespace SH3DS::Pipeline
 {
@@ -27,6 +37,26 @@ namespace SH3DS::Pipeline
     {
     }
 
+    std::string Orchestrator::MakeScreenshotPath() const
+    {
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t t = std::chrono::system_clock::to_time_t(now);
+        std::tm tm{};
+#ifdef _WIN32
+        ::localtime_s(&tm, &t);
+#else
+        ::localtime_r(&t, &tm);
+#endif
+        std::filesystem::create_directories("screenshots");
+        return std::format("screenshots/shiny_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.png",
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec);
+    }
+
     void Orchestrator::Run()
     {
         if (config.targetFps <= 0.0)
@@ -36,6 +66,8 @@ namespace SH3DS::Pipeline
         }
 
         running = true;
+        startTime = std::chrono::steady_clock::now();
+        lastStatsPrintTime = startTime;
         const auto tickInterval = std::chrono::microseconds(static_cast<int64_t>(1'000'000.0 / config.targetFps));
 
         LOG_INFO("Orchestrator starting at {:.1f} FPS (dry_run={})", config.targetFps, config.dryRun);
@@ -124,6 +156,25 @@ namespace SH3DS::Pipeline
 
     void Orchestrator::MainLoopTick()
     {
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastStatsPrintTime >= std::chrono::seconds(30))
+            {
+                const auto elapsedS = std::chrono::duration_cast<std::chrono::seconds>(now - startTime).count();
+                const double resetsPerHour =
+                    (elapsedS > 0)
+                        ? (static_cast<double>(strategy->Stats().encounters) * 3600.0 / static_cast<double>(elapsedS))
+                        : 0.0;
+                LOG_INFO("Stats: {} resets, {:02d}:{:02d}:{:02d} elapsed, {:.1f} resets/h",
+                    strategy->Stats().encounters,
+                    elapsedS / 3600,
+                    (elapsedS % 3600) / 60,
+                    elapsedS % 60,
+                    resetsPerHour);
+                lastStatsPrintTime = now;
+            }
+        }
+
         LOG_DEBUG("Orchestrator: Grabbing frame...");
 
         auto frame = frameSource->Grab();
@@ -155,6 +206,8 @@ namespace SH3DS::Pipeline
             dualScreenResult->warpedTop = Vision::ImproveFrameColors(dualScreenResult->warpedTop);
             preprocessor->ReextractRois(*dualScreenResult);
         }
+
+        lastWarpedTop = dualScreenResult->warpedTop.clone();
 
         LOG_DEBUG("Orchestrator: Updating FSM...");
 
@@ -226,7 +279,23 @@ namespace SH3DS::Pipeline
             break;
 
         case Core::HuntAction::AlertShiny:
-            LOG_ERROR("*** SHINY FOUND! *** {}", decision.reason);
+            LOG_CRITICAL("*** SHINY FOUND! *** {}", decision.reason);
+            if (config.alert.saveScreenshot && !lastWarpedTop.empty())
+            {
+                const auto screenshotPath = MakeScreenshotPath();
+                if (cv::imwrite(screenshotPath, lastWarpedTop))
+                    LOG_INFO("Screenshot saved: {}", screenshotPath);
+                else
+                    LOG_WARN("Failed to save screenshot to '{}'", screenshotPath);
+            }
+            if (config.alert.consoleBeep)
+            {
+#ifdef _WIN32
+                ::Beep(880, 1000);
+#else
+                std::cerr << '\a' << std::flush;
+#endif
+            }
             Stop();
             break;
 

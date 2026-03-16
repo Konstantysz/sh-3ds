@@ -10,7 +10,10 @@
 #include "Strategy/HuntStrategy.h"
 #include "Vision/ShinyDetector.h"
 
+#include <opencv2/core.hpp>
+
 #include <atomic>
+#include <chrono>
 #include <memory>
 
 namespace SH3DS::Pipeline
@@ -74,6 +77,9 @@ namespace SH3DS::Pipeline
          */
         void ExecuteDecision(const Strategy::StrategyDecision &strategyDecision);
 
+        /** @brief Returns timestamped path: screenshots/shiny_YYYYMMDD_HHMMSS.png */
+        std::string MakeScreenshotPath() const;
+
         std::unique_ptr<Capture::FrameSource> frameSource;        ///< Frame acquisition source
         std::unique_ptr<Capture::ScreenDetector> screenDetector;  ///< Automatic screen corner detection
         std::unique_ptr<Capture::FramePreprocessor> preprocessor; ///< Perspective warp and ROI extraction
@@ -84,5 +90,8 @@ namespace SH3DS::Pipeline
         Core::OrchestratorConfig config;                          ///< Runtime configuration
         std::atomic<bool> running = false;                        ///< Whether the main loop is running
         uint64_t watchdogStuckCount = 0;                          ///< Number of stuck detections
+        cv::Mat lastWarpedTop;                                    ///< Updated each tick; used for alert screenshot.
+        std::chrono::steady_clock::time_point startTime;          ///< Set when Run() begins.
+        std::chrono::steady_clock::time_point lastStatsPrintTime; ///< Tracks 30s print interval.
     };
 } // namespace SH3DS::Pipeline
