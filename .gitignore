@@ -10,6 +10,7 @@ cmake-build-*/
 .vs/
 .vscode/
 .idea/
+CMakeUserPresets.json
 *.swp
 *.swo
 *~
