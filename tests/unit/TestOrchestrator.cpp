@@ -232,3 +232,25 @@ TEST(Orchestrator, StuckWatchdogAbortsWithoutRecoveryActions)
     EXPECT_NO_THROW(orchestrator.Run());
     EXPECT_EQ(orchestrator.Stats().watchdogRecoveries, 1u);
 }
+
+TEST(Orchestrator, StopPredicateHaltsLoop)
+{
+    // When stopPredicate returns false immediately, Run() must return without processing frames.
+    SH3DS::Core::OrchestratorConfig cfg;
+    cfg.shinyRoi = "pokemon_sprite";
+    cfg.stopPredicate = [] {
+        return false;
+    };
+
+    SH3DS::Pipeline::Orchestrator orchestrator(std::make_unique<SingleFrameSource>(),
+        nullptr,
+        MakeCalibratedPreprocessor(),
+        std::make_unique<StubFSM>(),
+        nullptr,
+        std::make_unique<StubStrategy>(SH3DS::Core::HuntAction::Wait),
+        nullptr,
+        cfg);
+
+    EXPECT_NO_THROW(orchestrator.Run());
+    EXPECT_EQ(orchestrator.Stats().encounters, 0u);
+}
