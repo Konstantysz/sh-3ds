@@ -6,6 +6,8 @@
 #include "Core/Config.h"
 #include "DebugLayer.h"
 #include "FSM/HuntProfiles.h"
+#include "Input/Luma3DSInputAdapter.h"
+#include "Input/MockInputAdapter.h"
 #include "Kappa/Logger.h"
 #include "Vision/DominantColorDetector.h"
 
@@ -118,6 +120,28 @@ namespace SH3DS::App
         }
 
         pipeline.targetFps = static_cast<float>(hardwareConfig.orchestrator.targetFps);
+
+        // Create input adapter — dry-run keeps Mock, otherwise connect to real 3DS
+        if (hardwareConfig.orchestrator.dryRun)
+        {
+            LOG_INFO("Dry-run mode: using MockInputAdapter (no real 3DS input)");
+            pipeline.inputAdapter = Input::MockInputAdapter::CreateMockInputAdapter();
+        }
+        else
+        {
+            pipeline.inputAdapter = Input::Luma3DSInputAdapter::CreateLuma3DSInputAdapter(hardwareConfig.console);
+            if (!pipeline.inputAdapter->Connect(hardwareConfig.console.ip, hardwareConfig.console.port))
+            {
+                LOG_ERROR("Failed to connect to 3DS at {}:{} — check IP and Luma3DS InputRedirection",
+                    hardwareConfig.console.ip,
+                    hardwareConfig.console.port);
+                pipeline.inputAdapter.reset();
+            }
+            else
+            {
+                LOG_INFO("Connected to 3DS: {}", pipeline.inputAdapter->Describe());
+            }
+        }
 
         return pipeline;
     }

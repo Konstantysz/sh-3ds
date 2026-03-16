@@ -5,6 +5,7 @@
 #include "Capture/FrameSource.h"
 #include "Capture/ScreenDetector.h"
 #include "FSM/GameStateFSM.h"
+#include "Input/InputAdapter.h"
 #include "Kappa/Application.h"
 #include "Vision/ShinyDetector.h"
 
@@ -42,6 +43,7 @@ namespace SH3DS::App
             std::unique_ptr<Capture::FramePreprocessor> preprocessor; ///< Perspective warp
             std::unique_ptr<FSM::GameStateFSM> fsm;                   ///< Game state FSM
             std::unique_ptr<Vision::ShinyDetector> detector;          ///< Shiny detector (may be null)
+            std::unique_ptr<Input::InputAdapter> inputAdapter;        ///< Input adapter (null in GUI/replay mode)
             std::string shinyRoi;                                     ///< ROI name to pass to the shiny detector
             std::string shinyCheckState;                              ///< FSM state in which shiny detection runs
             size_t totalFrames = 0;                                   ///< Total frames in source
