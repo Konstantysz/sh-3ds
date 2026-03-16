@@ -5,12 +5,12 @@
 
 #include <array>
 #include <chrono>
+#include <condition_variable>
 #include <format>
+#include <mutex>
 #include <thread>
 
-#ifdef _WIN32
-#else
-    #include <netdb.h>
+#ifndef _WIN32
     #include <unistd.h>
 
     #include <arpa/inet.h>
@@ -64,65 +64,68 @@ namespace SH3DS::Input
 
     bool Luma3DSInputAdapter::Connect(const std::string &address, uint16_t port)
     {
-        std::lock_guard lock(sendMutex);
-
-        if (connected)
         {
-            LOG_WARN("Luma3DSInputAdapter: already connected — ignoring");
-            return true;
-        }
+            std::lock_guard lock(sendMutex);
+
+            if (connected)
+            {
+                LOG_WARN("Luma3DSInputAdapter: already connected — ignoring");
+                return true;
+            }
 
 #ifdef _WIN32
-        udpSocket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        if (udpSocket == INVALID_SOCKET)
-        {
-            LOG_ERROR("Luma3DSInputAdapter: socket() failed: {}", ::WSAGetLastError());
-            return false;
-        }
+            udpSocket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+            if (udpSocket == INVALID_SOCKET)
+            {
+                LOG_ERROR("Luma3DSInputAdapter: socket() failed: {}", ::WSAGetLastError());
+                return false;
+            }
 #else
-        udpSocket = ::socket(AF_INET, SOCK_DGRAM, 0);
-        if (udpSocket < 0)
-        {
-            LOG_ERROR("Luma3DSInputAdapter: socket() failed");
-            return false;
-        }
+            udpSocket = ::socket(AF_INET, SOCK_DGRAM, 0);
+            if (udpSocket < 0)
+            {
+                LOG_ERROR("Luma3DSInputAdapter: socket() failed");
+                return false;
+            }
 #endif
 
-        sockaddr_in dest{};
-        dest.sin_family = AF_INET;
-        dest.sin_port = htons(port);
-        if (::inet_pton(AF_INET, address.c_str(), &dest.sin_addr) != 1)
-        {
-            LOG_ERROR("Luma3DSInputAdapter: invalid address '{}'", address);
+            sockaddr_in dest{};
+            dest.sin_family = AF_INET;
+            dest.sin_port = htons(port);
+            if (::inet_pton(AF_INET, address.c_str(), &dest.sin_addr) != 1)
+            {
+                LOG_ERROR("Luma3DSInputAdapter: invalid address '{}'", address);
 #ifdef _WIN32
-            ::closesocket(udpSocket);
-            udpSocket = INVALID_SOCKET;
+                ::closesocket(udpSocket);
+                udpSocket = INVALID_SOCKET;
 #else
-            ::close(udpSocket);
-            udpSocket = -1;
+                ::close(udpSocket);
+                udpSocket = -1;
 #endif
-            return false;
-        }
+                return false;
+            }
 
-        if (::connect(udpSocket, reinterpret_cast<const sockaddr *>(&dest), static_cast<int>(sizeof(dest))) != 0)
-        {
-            LOG_ERROR("Luma3DSInputAdapter: connect() to {}:{} failed", address, port);
+            if (::connect(udpSocket, reinterpret_cast<const sockaddr *>(&dest), static_cast<int>(sizeof(dest))) != 0)
+            {
+                LOG_ERROR("Luma3DSInputAdapter: connect() to {}:{} failed", address, port);
 #ifdef _WIN32
-            ::closesocket(udpSocket);
-            udpSocket = INVALID_SOCKET;
+                ::closesocket(udpSocket);
+                udpSocket = INVALID_SOCKET;
 #else
-            ::close(udpSocket);
-            udpSocket = -1;
+                ::close(udpSocket);
+                udpSocket = -1;
 #endif
-            return false;
-        }
+                return false;
+            }
 
-        connectedAddress = address;
-        connectedPort = port;
-        connected = true;
+            connectedAddress = address;
+            connectedPort = port;
+            connected = true;
 
-        LOG_INFO("Luma3DSInputAdapter: connected to {}:{}", address, port);
+            LOG_INFO("Luma3DSInputAdapter: connected to {}:{}", address, port);
+        } // sendMutex released here
 
+        // Start keepalive thread outside the lock so it can immediately call Send() without deadlock.
         keepaliveThread = std::jthread([this](std::stop_token st) { KeepaliveLoop(std::move(st)); });
 
         return true;
@@ -202,9 +205,13 @@ namespace SH3DS::Input
     void Luma3DSInputAdapter::KeepaliveLoop(std::stop_token stopToken)
     {
         const auto interval = std::chrono::milliseconds(config.keepaliveIntervalMs);
+        std::condition_variable_any cv;
+        std::mutex cvMutex;
+        std::unique_lock lock(cvMutex);
         while (!stopToken.stop_requested())
         {
-            std::this_thread::sleep_for(interval);
+            // wait_for with stop_token wakes immediately on stop_requested — no full-interval block.
+            cv.wait_for(lock, stopToken, interval, [] { return false; });
             if (stopToken.stop_requested())
                 break;
             ReleaseAll();

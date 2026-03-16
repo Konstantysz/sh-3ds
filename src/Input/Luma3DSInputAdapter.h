@@ -25,11 +25,9 @@ namespace SH3DS::Input
      * @brief UDP-based InputAdapter for Luma3DS InputRedirection.
      *
      * Sends 20-byte packets over UDP (default port 4950).
-     * A background keepalive thread sends ReleaseAll() every keepaliveIntervalMs
-     * to keep the Luma3DS InputRedirection connection alive.
-     *
-     * Member declaration order: keepaliveThread before sendMutex so that
-     * jthread destruction (join) precedes mutex destruction, preventing deadlock.
+     * A background keepalive thread wakes every keepaliveIntervalMs (using
+     * condition_variable_any with stop_token) and sends a ReleaseAll packet.
+     * The destructor signals the thread to stop and joins it before closing the socket.
      */
     class Luma3DSInputAdapter : public InputAdapter
     {
@@ -73,10 +71,10 @@ namespace SH3DS::Input
         /** @brief Background thread: sends ReleaseAll every keepaliveIntervalMs. */
         void KeepaliveLoop(std::stop_token stopToken);
 
-        Core::ConsoleConfig config;   ///<
-        std::string connectedAddress; ///<
-        uint16_t connectedPort = 0;   ///<
-        bool connected = false;       ///<
+        Core::ConsoleConfig config;   ///< Copy of config passed to factory.
+        std::string connectedAddress; ///< IP address passed to Connect().
+        uint16_t connectedPort = 0;   ///< Port passed to Connect().
+        bool connected = false;       ///< True after a successful Connect().
 
         // keepaliveThread is joined explicitly in the destructor body (before sendMutex
         // is locked for socket cleanup), so declaration order does not affect safety.
