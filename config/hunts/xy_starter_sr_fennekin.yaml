@@ -149,11 +149,16 @@ actions:
     - buttons: ["A"]
       hold_ms: 100
       wait_after_ms: 500
+      repeat: true
 
   game_start:
     - buttons: ["D_LEFT"]
       hold_ms: 100
       wait_after_ms: 500
+    - buttons: ["A"]
+      hold_ms: 100
+      wait_after_ms: 500
+      repeat: true
 
   cutscene_part_1:
     - buttons: ["A"]
@@ -173,11 +178,7 @@ actions:
       wait_after_ms: 1000
 
   cutscene_part_2:
-    - buttons: ["B"]
-      hold_ms: 100
-      wait_after_ms: 100
-      repeat: true
-    - buttons: ["X"]
+    - buttons: ["B", "X"]
       hold_ms: 100
       wait_after_ms: 100
       repeat: true

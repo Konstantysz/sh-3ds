@@ -125,9 +125,18 @@ namespace SH3DS::Strategy
                         cmd.touch.y = static_cast<uint16_t>(action.touchY * Core::kBottomScreenHeight);
                     }
 
-                    if (!action.repeat)
+                    // Advance to next action; when past end, cycle back to the first repeat action
+                    ++actionIndex;
+                    if (static_cast<size_t>(actionIndex) >= stateActions.size())
                     {
-                        ++actionIndex;
+                        for (size_t i = 0; i < stateActions.size(); ++i)
+                        {
+                            if (stateActions[i].repeat)
+                            {
+                                actionIndex = static_cast<int>(i);
+                                break;
+                            }
+                        }
                     }
 
                     return {

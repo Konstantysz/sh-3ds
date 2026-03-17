@@ -368,7 +368,7 @@ namespace SH3DS::App
                     releaseAt = std::chrono::steady_clock::now() + decision.delay;
                 }
             }
-            LOG_DEBUG("Input: {} (buttons=0x{:04X})", decision.reason, command.buttonsPressed);
+            LOG_INFO("Input: {} (buttons=0x{:04X})", decision.reason, command.buttonsPressed);
             break;
 
         case Core::HuntAction::AlertShiny:
