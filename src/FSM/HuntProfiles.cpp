@@ -79,7 +79,6 @@ namespace SH3DS::FSM
             .id = "pokemon_summary",
             .transitionsTo = { "resetting" },
             .maxDurationS = 20,
-            .shinyCheck = true,
             .detectionParameters = RequireState(params, "pokemon_summary"),
         });
 

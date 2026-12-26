@@ -45,6 +45,11 @@ namespace SH3DS::Input
             keepaliveThread.join();
 
         std::lock_guard lock(sendMutex);
+        if (connected)
+        {
+            // Luma3DS keeps the last received state forever — never leave a button pressed.
+            SendLocked(InputCommand{});
+        }
         connected = false;
 #ifdef _WIN32
         if (udpSocket != INVALID_SOCKET)
@@ -139,6 +144,7 @@ namespace SH3DS::Input
             LOG_WARN("Luma3DSInputAdapter: Send() called while not connected");
             return false;
         }
+        lastCommand = cmd;
         return SendLocked(cmd);
     }
 
@@ -148,44 +154,23 @@ namespace SH3DS::Input
         EncodeLuma3DSPacket(cmd, buf.data());
 
 #ifdef _WIN32
-        const int sent = ::send(udpSocket, reinterpret_cast<const char *>(buf.data()), static_cast<int>(buf.size()), 0);
-        if (sent == SOCKET_ERROR)
-        {
-            LOG_WARN("Luma3DSInputAdapter: send() failed: {}", ::WSAGetLastError());
-            return false;
-        }
+        const bool ok = ::send(udpSocket, reinterpret_cast<const char *>(buf.data()), static_cast<int>(buf.size()), 0)
+                        != SOCKET_ERROR;
 #else
-        const ssize_t sent = ::send(udpSocket, buf.data(), buf.size(), 0);
-        if (sent < 0)
-        {
-            LOG_WARN("Luma3DSInputAdapter: send() failed");
-            return false;
-        }
+        const bool ok = ::send(udpSocket, buf.data(), buf.size(), 0) >= 0;
 #endif
-        return true;
+        // The keepalive sends many packets per second, so log only when the result changes.
+        if (!ok && !lastSendFailed)
+        {
+            LOG_WARN("Luma3DSInputAdapter: send() to {}:{} failed", connectedAddress, connectedPort);
+        }
+        lastSendFailed = !ok;
+        return ok;
     }
 
     bool Luma3DSInputAdapter::ReleaseAll()
     {
         return Send(InputCommand{});
-    }
-
-    bool Luma3DSInputAdapter::PressAndRelease(uint32_t buttons,
-        std::chrono::milliseconds holdDuration,
-        std::chrono::milliseconds releaseDelay)
-    {
-        InputCommand press{};
-        press.buttonsPressed = buttons;
-        if (!Send(press))
-            return false;
-
-        std::this_thread::sleep_for(holdDuration);
-
-        if (!Send(InputCommand{}))
-            return false;
-
-        std::this_thread::sleep_for(releaseDelay);
-        return true;
     }
 
     bool Luma3DSInputAdapter::IsConnected() const
@@ -214,7 +199,8 @@ namespace SH3DS::Input
             cv.wait_for(lock, stopToken, interval, [] { return false; });
             if (stopToken.stop_requested())
                 break;
-            ReleaseAll();
+            std::lock_guard sendLock(sendMutex);
+            SendLocked(lastCommand);
         }
     }
 

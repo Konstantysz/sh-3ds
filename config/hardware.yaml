@@ -5,22 +5,20 @@ camera:
   #   reconnect_delay_ms: 2000
   #   max_reconnect_attempts: 10
   #   grab_timeout_ms: 5000
-  #   rotation_degrees: 0   # 0 / 90 / 180 / 270 clockwise
-  # USB camera (future): type: "usb", uri: "0"
+  #   rotation_degrees: 0   # 0 / 90 / 180 / 270 clockwise. Both 3DS screens must be upright after rotation.
+  # Lock exposure and white balance in the app: the shiny detector compares colors.
   type: "mjpeg"
   uri: "http://192.168.0.111:8080/video"
   reconnect_delay_ms: 2000
   max_reconnect_attempts: 5
   grab_timeout_ms: 5000
-  rotation_degrees: 90
+  rotation_degrees: 0
 
 console:
   type: "luma3ds"
-  ip: "192.168.1.150"
+  ip: "192.168.0.67"
   port: 4950
-  default_hold_ms: 120
-  default_release_ms: 80
-  keepalive_interval_ms: 500
+  keepalive_interval_ms: 50   # Repeats the last command, because UDP can lose packets
 
 screen_calibration:
   # Corners are auto-detected by ScreenDetector — no manual calibration needed
@@ -33,12 +31,10 @@ screen_calibration:
 #   target_height: 240
 
 orchestrator:
-  target_fps: 12.0
-  watchdog_timeout_s: 120
-  dry_run: true
-  record_frames: false
-  record_path: "./recordings"
-  log_level: "debug"
+  target_fps: 12.0            # Replay and recording speed
+  camera_stall_timeout_s: 60  # Stop and call the user after this time without a camera frame
+  dry_run: false              # true = watch only, send no input and save no statistics
+  log_level: "info"
   log_file: "./logs/sh3ds.log"
   log_rotation_mb: 50
   log_max_files: 5

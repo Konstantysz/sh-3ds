@@ -10,31 +10,11 @@ rois:
     y: 0.05
     w: 0.9
     h: 0.9
-  - name: "top_strip"
-    x: 0.1
-    y: 0.05
-    w: 0.8
-    h: 0.12
-  - name: "starters_area"
-    x: 0.2
-    y: 0.3
-    w: 0.6
-    h: 0.4
-  - name: "bottom_prompt"
-    x: 0.20
-    y: 0.30
-    w: 0.60
-    h: 0.28
-  - name: "pokemon_sprite"
-    x: 0.3
-    y: 0.3
-    w: 0.4
-    h: 0.4
-  - name: "bottom_arrow_bar"
-    x: 0.0
-    y: 0.9
-    w: 1.0
-    h: 0.1
+  - name: "pokemon_sprite"  # Sprite on the summary screen (bottom screen)
+    x: 0.12
+    y: 0.34
+    w: 0.26
+    h: 0.32
   - name: "top_menu_bar"
     x: 0.0
     y: 0.9
@@ -124,94 +104,117 @@ fsm_states:
       pixel_ratio_max: 1.0
       threshold: 0.5
 
-# Shiny detector (dominant color method)
-# Based on projected hardware shift (Gamma 1.3, WB)
-# Normal (Yellowish) -> Shifts to Cyan/Blue (~110)
-# Shiny (Greyish/Reddish) -> Shifts further or desaturates
+# Shiny detector: ratios of matching pixels in the sprite on the summary screen (bottom screen, raw colors).
+#   normal range = yellow fur.   Normal Fennekin: about 0.10. Shiny Fennekin: 0.00 (grey fur).
+#   shiny range  = orange ears.  Both variants: about 0.07.
+# Ears without yellow fur = shiny. No ears and no fur = no sprite or bad exposure = uncertain, the bot stops.
+# Measured on video_replays/fennekin_live. Lock exposure and white balance in the camera app.
 shiny_detector:
   method: "dominant_color"
+  screen: "bottom"
   roi: "pokemon_sprite"
-  weight: 1.0
-  normal_hsv_lower: [100, 60, 150]
-  normal_hsv_upper: [120, 120, 230]
-  shiny_hsv_lower: [120, 40, 150]
-  shiny_hsv_upper: [140, 100, 230]
-  shiny_ratio_threshold: 0.15
-  normal_ratio_threshold: 0.15
+  normal_hsv_lower: [12, 60, 90]
+  normal_hsv_upper: [35, 255, 255]
+  shiny_hsv_lower: [0, 100, 120]
+  shiny_hsv_upper: [11, 255, 255]
+  normal_ratio_threshold: 0.05
+  shiny_ratio_threshold: 0.03
 
-fusion:
-  shiny_threshold: 0.55
-  uncertain_threshold: 0.35
-
-# Input actions per FSM state
+# Input actions per FSM state.
+# Each action holds the buttons for hold_ms, releases them, and then pauses for wait_after_ms.
+# After the last action the sequence continues at the first action with repeat: true.
 actions:
+  resetting:  # Skip the intro and the title screen
+    - buttons: ["A"]
+      hold_ms: 100
+      wait_after_ms: 700
+      repeat: true
+
   load_game:
     - buttons: ["A"]
       hold_ms: 100
       wait_after_ms: 500
       repeat: true
 
-  game_start:
+  game_start:  # Walk one tile left to start the cutscene. A short tap only turns the player, so hold longer.
     - buttons: ["D_LEFT"]
-      hold_ms: 100
-      wait_after_ms: 500
+      hold_ms: 400
+      wait_after_ms: 300
+      repeat: true
     - buttons: ["A"]
       hold_ms: 100
-      wait_after_ms: 500
+      wait_after_ms: 300
       repeat: true
 
   cutscene_part_1:
     - buttons: ["A"]
       hold_ms: 100
-      wait_after_ms: 100
+      wait_after_ms: 150
       repeat: true
 
-  starter_pick:
+  starter_pick:  # The cursor starts on Fennekin (center)
     - buttons: ["A"]
       hold_ms: 100
       wait_after_ms: 1000
-    - buttons: ["A"]
-      hold_ms: 100
-      wait_after_ms: 1000
-    - buttons: ["A"]
-      hold_ms: 100
-      wait_after_ms: 1000
+      repeat: true
 
-  cutscene_part_2:
-    - buttons: ["B", "X"]
+  cutscene_part_2:  # B skips text and declines the nickname. X opens the menu when the cutscene ends.
+    # The long pause after X lets the camera see the menu before the next B closes it.
+    - buttons: ["B"]
       hold_ms: 100
-      wait_after_ms: 100
+      wait_after_ms: 150
+      repeat: true
+    - buttons: ["B"]
+      hold_ms: 100
+      wait_after_ms: 150
+      repeat: true
+    - buttons: ["B"]
+      hold_ms: 100
+      wait_after_ms: 150
+      repeat: true
+    - buttons: ["B"]
+      hold_ms: 100
+      wait_after_ms: 150
+      repeat: true
+    - buttons: ["X"]
+      hold_ms: 100
+      wait_after_ms: 1500
       repeat: true
 
   game_menu:  # Tap Pokemon entry in the X menu (bottom screen, top-left area)
     - touch_x: 0.25
       touch_y: 0.2
-      hold_ms: 100
-      wait_after_ms: 500
+      hold_ms: 150
+      wait_after_ms: 2000
+      repeat: true
 
-  party_menu:
-    - buttons: ["A"]
-      hold_ms: 100
-      wait_after_ms: 500
+  party_menu:  # First A selects the Pokemon, second A selects SUMMARY. The long pause covers the fade.
     - buttons: ["A"]
       hold_ms: 100
       wait_after_ms: 1000
+      repeat: true
+    - buttons: ["A"]
+      hold_ms: 100
+      wait_after_ms: 3000
+      repeat: true
 
-  pokemon_summary:
+  pokemon_summary:  # Runs only after a confirmed NotShiny verdict
     - buttons: ["L", "R", "SELECT", "START"]
       hold_ms: 500
       wait_after_ms: 2000
 
 # Hunt behaviour
 shiny_check_state: "pokemon_summary"
-shiny_check_frames: 30
-shiny_check_delay_ms: 1000
-on_shiny_action: "stop"
+shiny_check_frames: 15        # Consecutive equal verdicts that confirm a result
+shiny_check_delay_ms: 1500    # Time for the screen fade-in and the camera exposure
+shiny_check_timeout_ms: 8000  # No confirmed verdict after this time: stop and call the user
+
+alert:
+  console_beep: true     # Sound repeats until "Silence alarm"
+  save_screenshot: true
 
 recovery:
-  on_stuck:
-    action: "soft_reset"
-    max_retries: 5
-  on_detection_failure:
-    action: "skip"
-    max_consecutive: 10
+  on_stuck:  # Forced soft reset when an FSM state lasts too long
+    max_retries: 5             # Forced resets without a completed encounter before the bot stops
+    resume_state: "resetting"
+    settle_ms: 2000            # Ignore frames while the screens go black

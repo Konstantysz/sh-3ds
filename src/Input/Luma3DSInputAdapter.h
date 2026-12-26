@@ -14,6 +14,9 @@
     #ifndef WIN32_LEAN_AND_MEAN
         #define WIN32_LEAN_AND_MEAN
     #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
+    #endif
     #include <winsock2.h>
     #include <ws2tcpip.h>
 #endif
@@ -26,8 +29,9 @@ namespace SH3DS::Input
      *
      * Sends 20-byte packets over UDP (default port 4950).
      * A background keepalive thread wakes every keepaliveIntervalMs (using
-     * condition_variable_any with stop_token) and sends a ReleaseAll packet.
-     * The destructor signals the thread to stop and joins it before closing the socket.
+     * condition_variable_any with stop_token) and repeats the last command. UDP can lose
+     * packets, so the repeat makes sure that each press and each release arrives.
+     * The destructor joins the thread, releases all buttons, and closes the socket.
      */
     class Luma3DSInputAdapter : public InputAdapter
     {
@@ -49,13 +53,6 @@ namespace SH3DS::Input
         /** @brief Sends a fully-released packet (active-low: all bits = 1). */
         bool ReleaseAll() override;
 
-        /**
-         * @brief Sends press, sleeps holdDuration, sends release, sleeps releaseDelay.
-         */
-        bool PressAndRelease(uint32_t buttons,
-            std::chrono::milliseconds holdDuration,
-            std::chrono::milliseconds releaseDelay) override;
-
         /** @brief Returns true after a successful Connect(). */
         bool IsConnected() const override;
 
@@ -68,18 +65,20 @@ namespace SH3DS::Input
         /** @brief Sends cmd. Caller must hold sendMutex. */
         bool SendLocked(const InputCommand &cmd);
 
-        /** @brief Background thread: sends ReleaseAll every keepaliveIntervalMs. */
+        /** @brief Background thread: repeats lastCommand every keepaliveIntervalMs. */
         void KeepaliveLoop(std::stop_token stopToken);
 
         Core::ConsoleConfig config;   ///< Copy of config passed to factory.
         std::string connectedAddress; ///< IP address passed to Connect().
         uint16_t connectedPort = 0;   ///< Port passed to Connect().
         bool connected = false;       ///< True after a successful Connect().
+        InputCommand lastCommand;     ///< Last command passed to Send(); repeated by the keepalive.
+        bool lastSendFailed = false;  ///< Limits send() warnings to one per failure period.
 
         // keepaliveThread is joined explicitly in the destructor body (before sendMutex
         // is locked for socket cleanup), so declaration order does not affect safety.
         std::jthread keepaliveThread; ///< Explicitly joined in destructor.
-        mutable std::mutex sendMutex; ///< Guards udpSocket and connected.
+        mutable std::mutex sendMutex; ///< Guards udpSocket, connected, lastCommand and lastSendFailed.
 
 #ifdef _WIN32
         SOCKET udpSocket = INVALID_SOCKET; ///<

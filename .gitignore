@@ -41,7 +41,9 @@ venv/
 # Local scripts
 scripts/
 
-# Logs and recordings
+# Logs, recordings and hunt data
+stats/
+screenshots/
 logs/
 *.log
 

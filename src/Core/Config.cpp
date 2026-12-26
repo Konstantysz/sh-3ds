@@ -9,28 +9,6 @@
 #include <fstream>
 #include <stdexcept>
 
-namespace
-{
-    cv::Scalar ParseScalar(const YAML::Node &node)
-    {
-        if (!node.IsSequence() || node.size() < 3)
-        {
-            if (node.IsDefined() && !node.IsNull())
-            {
-                LOG_WARN("Config: expected HSV scalar sequence [h,s,v] but got '{}' — using (0,0,0)",
-                    node.IsScalar() ? node.Scalar() : "<non-scalar>");
-            }
-            return cv::Scalar(0, 0, 0);
-        }
-        double v0 = node[0].as<double>(0.0);
-        double v1 = node[1].as<double>(0.0);
-        double v2 = node[2].as<double>(0.0);
-        double v3 = node.size() > 3 ? node[3].as<double>(0.0) : 0.0;
-        return cv::Scalar(v0, v1, v2, v3);
-    }
-
-} // namespace
-
 namespace SH3DS::Core
 {
     namespace
@@ -235,11 +213,72 @@ namespace SH3DS::Core
                         action.touchX = actionNode["touch_x"].as<float>(0.0f);
                         action.touchY = actionNode["touch_y"].as<float>(0.0f);
                     }
+
+                    const bool touchInRange = action.touchX >= 0.0f && action.touchX <= 1.0f && action.touchY >= 0.0f
+                                              && action.touchY <= 1.0f;
+                    if (action.holdMs <= 0 || action.waitAfterMs < 0 || action.waitMs < 0 || !touchInRange)
+                    {
+                        throw std::runtime_error("Config: actions." + stateName
+                                                 + ": hold_ms must be > 0, waits must be >= 0, touch must be in [0,1]");
+                    }
                     stateActions.push_back(action);
                 }
                 result[stateName] = stateActions;
             }
             return result;
+        }
+
+        DetectionMethodConfig ParseShinyDetector(const YAML::Node &node)
+        {
+            const std::string path = "Config: shiny_detector";
+
+            DetectionMethodConfig detector;
+            detector.method = node["method"].as<std::string>("");
+            if (detector.method != "dominant_color")
+            {
+                throw std::runtime_error(path + ": unknown method '" + detector.method + "'");
+            }
+
+            detector.roi = node["roi"].as<std::string>("");
+            const std::string screen = ToLower(node["screen"].as<std::string>(""));
+            if (screen != "top" && screen != "bottom")
+            {
+                throw std::runtime_error(path + ".screen: expected 'top' or 'bottom', got '" + screen + "'");
+            }
+            detector.screen = screen == "top" ? Screen::Top : Screen::Bottom;
+
+            detector.normalHsvLower = ParseRequiredScalar(node["normal_hsv_lower"], path + ".normal_hsv_lower");
+            detector.normalHsvUpper = ParseRequiredScalar(node["normal_hsv_upper"], path + ".normal_hsv_upper");
+            detector.shinyHsvLower = ParseRequiredScalar(node["shiny_hsv_lower"], path + ".shiny_hsv_lower");
+            detector.shinyHsvUpper = ParseRequiredScalar(node["shiny_hsv_upper"], path + ".shiny_hsv_upper");
+            detector.shinyRatioThreshold = node["shiny_ratio_threshold"].as<double>(detector.shinyRatioThreshold);
+            detector.normalRatioThreshold = node["normal_ratio_threshold"].as<double>(detector.normalRatioThreshold);
+            return detector;
+        }
+
+        /// A wrong name here would make the bot wait forever or skip the shiny check, so fail at startup.
+        void ValidateReferences(const UnifiedHuntConfig &config)
+        {
+            const auto requireState = [&config](const std::string &state, const std::string &path) {
+                if (!state.empty() && !config.fsmParams.stateParams.contains(state))
+                {
+                    throw std::runtime_error("Config: " + path + ": unknown FSM state '" + state + "'");
+                }
+            };
+            requireState(config.shinyCheckState, "shiny_check_state");
+            requireState(config.onStuck.resumeState, "recovery.on_stuck.resume_state");
+            for (const auto &[state, stateActions] : config.actions)
+            {
+                requireState(state, "actions");
+            }
+
+            const auto &roi = config.shinyDetector.roi;
+            const bool roiKnown = std::any_of(
+                config.rois.begin(), config.rois.end(), [&roi](const RoiDefinition &def) { return def.name == roi; });
+            if (!config.shinyDetector.method.empty() && !roiKnown)
+            {
+                throw std::runtime_error("Config: shiny_detector.roi: unknown ROI '" + roi + "'");
+            }
         }
     } // namespace
 
@@ -265,6 +304,13 @@ namespace SH3DS::Core
             config.camera.maxReconnectAttempts =
                 camera["max_reconnect_attempts"].as<int>(config.camera.maxReconnectAttempts);
             config.camera.grabTimeoutMs = camera["grab_timeout_ms"].as<int>(config.camera.grabTimeoutMs);
+            config.camera.rotationDegrees = camera["rotation_degrees"].as<int>(config.camera.rotationDegrees);
+            const int rotation = config.camera.rotationDegrees;
+            if (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270)
+            {
+                throw std::runtime_error(
+                    "Config: camera.rotation_degrees must be 0, 90, 180 or 270, got " + std::to_string(rotation));
+            }
         }
 
         if (auto console = root["console"])
@@ -272,10 +318,12 @@ namespace SH3DS::Core
             config.console.type = console["type"].as<std::string>(config.console.type);
             config.console.ip = console["ip"].as<std::string>("");
             config.console.port = console["port"].as<uint16_t>(config.console.port);
-            config.console.defaultHoldMs = console["default_hold_ms"].as<int>(config.console.defaultHoldMs);
-            config.console.defaultReleaseMs = console["default_release_ms"].as<int>(config.console.defaultReleaseMs);
             config.console.keepaliveIntervalMs =
                 console["keepalive_interval_ms"].as<int>(config.console.keepaliveIntervalMs);
+            if (config.console.keepaliveIntervalMs <= 0)
+            {
+                throw std::runtime_error("Config: console.keepalive_interval_ms must be > 0");
+            }
         }
 
         if (auto calib = root["screen_calibration"])
@@ -296,189 +344,13 @@ namespace SH3DS::Core
         if (auto orch = root["orchestrator"])
         {
             config.orchestrator.targetFps = orch["target_fps"].as<double>(config.orchestrator.targetFps);
-            config.orchestrator.watchdogTimeoutS =
-                orch["watchdog_timeout_s"].as<int>(config.orchestrator.watchdogTimeoutS);
+            config.orchestrator.cameraStallTimeoutS =
+                orch["camera_stall_timeout_s"].as<int>(config.orchestrator.cameraStallTimeoutS);
             config.orchestrator.dryRun = orch["dry_run"].as<bool>(config.orchestrator.dryRun);
-            config.orchestrator.recordFrames = orch["record_frames"].as<bool>(config.orchestrator.recordFrames);
-            config.orchestrator.recordPath = orch["record_path"].as<std::string>(config.orchestrator.recordPath);
             config.orchestrator.logLevel = orch["log_level"].as<std::string>(config.orchestrator.logLevel);
             config.orchestrator.logFile = orch["log_file"].as<std::string>(config.orchestrator.logFile);
             config.orchestrator.logRotationMb = orch["log_rotation_mb"].as<int>(config.orchestrator.logRotationMb);
             config.orchestrator.logMaxFiles = orch["log_max_files"].as<int>(config.orchestrator.logMaxFiles);
-        }
-
-        return config;
-    }
-
-    GameProfile LoadGameProfile(const std::string &path)
-    {
-        YAML::Node root;
-        try
-        {
-            root = YAML::LoadFile(path);
-        }
-        catch (const YAML::Exception &e)
-        {
-            throw std::runtime_error("Failed to load game profile: " + std::string(e.what()));
-        }
-
-        GameProfile profile;
-
-        if (auto game = root["game"])
-        {
-            profile.gameId = game["id"].as<std::string>("");
-            profile.gameName = game["name"].as<std::string>("");
-        }
-
-        if (auto rois = root["rois"])
-        {
-            for (const auto &roiNode : rois)
-            {
-                RoiDefinition roi;
-                roi.name = roiNode["name"].as<std::string>("");
-                roi.x = roiNode["x"].as<double>(0.0);
-                roi.y = roiNode["y"].as<double>(0.0);
-                roi.w = roiNode["w"].as<double>(0.0);
-                roi.h = roiNode["h"].as<double>(0.0);
-                profile.rois.push_back(roi);
-            }
-        }
-
-        if (auto states = root["states"])
-        {
-            profile.initialState = states["initial"].as<std::string>("unknown");
-            profile.debounceFrames = states["debounce_frames"].as<int>(3);
-
-            if (auto defs = states["definitions"])
-            {
-                for (const auto &defNode : defs)
-                {
-                    StateDefinition state;
-                    state.id = defNode["id"].as<std::string>("");
-                    state.description = defNode["description"].as<std::string>("");
-                    state.maxDurationS = defNode["max_duration_s"].as<int>(60);
-                    state.shinyCheck = defNode["shiny_check"].as<bool>(false);
-
-                    if (auto det = defNode["detection"])
-                    {
-                        state.detection.method = det["method"].as<std::string>("");
-                        state.detection.roi = det["roi"].as<std::string>("");
-                        state.detection.templatePath = det["template_path"].as<std::string>("");
-                        state.detection.threshold = det["threshold"].as<double>(0.7);
-                        state.detection.pixelRatioMin = det["pixel_ratio_min"].as<double>(0.0);
-                        state.detection.pixelRatioMax = det["pixel_ratio_max"].as<double>(1.0);
-
-                        if (det["hsv_lower"])
-                        {
-                            state.detection.hsvLower = ParseScalar(det["hsv_lower"]);
-                        }
-                        if (det["hsv_upper"])
-                        {
-                            state.detection.hsvUpper = ParseScalar(det["hsv_upper"]);
-                        }
-                    }
-
-                    if (auto transitions = defNode["transitions_to"])
-                    {
-                        for (const auto &t : transitions)
-                        {
-                            state.transitionsTo.push_back(t.as<std::string>());
-                        }
-                    }
-
-                    profile.states.push_back(state);
-                }
-            }
-        }
-
-        return profile;
-    }
-
-    HuntDetectionParams LoadHuntDetectionParams(const std::string &path)
-    {
-        YAML::Node root;
-        try
-        {
-            root = YAML::LoadFile(path);
-        }
-        catch (const YAML::Exception &e)
-        {
-            throw std::runtime_error("Failed to load hunt detection params: " + std::string(e.what()));
-        }
-
-        HuntDetectionParams params;
-        params.screenMode = ParseScreenMode(root["screen_mode"], "Config");
-        params.debounceFrames = root["debounce_frames"].as<int>(3);
-        if (params.debounceFrames < 1)
-        {
-            LOG_WARN("Config: debounce_frames ({}) < 1 — clamping to 1", params.debounceFrames);
-            params.debounceFrames = 1;
-        }
-
-        if (auto states = root["states"])
-        {
-            for (auto it = states.begin(); it != states.end(); ++it)
-            {
-                std::string stateId = it->first.as<std::string>();
-                auto node = it->second;
-                params.stateParams[stateId] = ParseStateDetectionParams(node, stateId, params.screenMode);
-            }
-        }
-
-        return params;
-    }
-
-    HuntConfig LoadHuntConfig(const std::string &path)
-    {
-        YAML::Node root;
-        try
-        {
-            root = YAML::LoadFile(path);
-        }
-        catch (const YAML::Exception &e)
-        {
-            throw std::runtime_error("Failed to load hunt config: " + std::string(e.what()));
-        }
-
-        HuntConfig config;
-
-        if (auto hunt = root["hunt"])
-        {
-            config.huntId = hunt["id"].as<std::string>("");
-            config.huntName = hunt["name"].as<std::string>("");
-            config.game = hunt["game"].as<std::string>("");
-            config.method = hunt["method"].as<std::string>("");
-            config.targetPokemon = hunt["target_pokemon"].as<std::string>("");
-            config.detectionProfile = hunt["detection_profile"].as<std::string>("");
-            config.shinyCheckState = hunt["shiny_check_state"].as<std::string>("");
-            config.shinyCheckFrames = hunt["shiny_check_frames"].as<int>(15);
-            config.shinyCheckDelayMs = hunt["shiny_check_delay_ms"].as<int>(1500);
-            config.onShinyAction = hunt["on_shiny_action"].as<std::string>("stop");
-
-            if (auto alert = hunt["alert"])
-            {
-                config.alert.consoleBeep = alert["console_beep"].as<bool>(true);
-                config.alert.saveScreenshot = alert["save_screenshot"].as<bool>(true);
-            }
-
-            if (auto recovery = hunt["recovery"])
-            {
-                if (auto onStuck = recovery["on_stuck"])
-                {
-                    config.onStuck.action = onStuck["action"].as<std::string>("soft_reset");
-                    config.onStuck.maxRetries = onStuck["max_retries"].as<int>(5);
-                }
-                if (auto onFail = recovery["on_detection_failure"])
-                {
-                    config.onDetectionFailure.action = onFail["action"].as<std::string>("skip");
-                    config.onDetectionFailure.maxConsecutive = onFail["max_consecutive"].as<int>(10);
-                }
-            }
-
-            if (auto actions = hunt["actions"])
-            {
-                config.actions = ParseInputActions(actions);
-            }
         }
 
         return config;
@@ -538,47 +410,9 @@ namespace SH3DS::Core
             }
         }
 
-        // Shiny detector (single method)
         if (auto det = root["shiny_detector"])
         {
-            config.shinyDetector.method = det["method"].as<std::string>("");
-            config.shinyDetector.roi = det["roi"].as<std::string>("");
-            config.shinyDetector.weight = det["weight"].as<double>(1.0);
-
-            if (det["normal_hsv_lower"])
-            {
-                config.shinyDetector.normalHsvLower = ParseScalar(det["normal_hsv_lower"]);
-            }
-            if (det["normal_hsv_upper"])
-            {
-                config.shinyDetector.normalHsvUpper = ParseScalar(det["normal_hsv_upper"]);
-            }
-            if (det["shiny_hsv_lower"])
-            {
-                config.shinyDetector.shinyHsvLower = ParseScalar(det["shiny_hsv_lower"]);
-            }
-            if (det["shiny_hsv_upper"])
-            {
-                config.shinyDetector.shinyHsvUpper = ParseScalar(det["shiny_hsv_upper"]);
-            }
-            config.shinyDetector.shinyRatioThreshold = det["shiny_ratio_threshold"].as<double>(0.12);
-            config.shinyDetector.normalRatioThreshold = det["normal_ratio_threshold"].as<double>(0.12);
-
-            config.shinyDetector.referenceNormal = det["reference_normal"].as<std::string>("");
-            config.shinyDetector.referenceShiny = det["reference_shiny"].as<std::string>("");
-            config.shinyDetector.compareMethod = det["compare_method"].as<std::string>("correlation");
-            config.shinyDetector.differentialThreshold = det["differential_threshold"].as<double>(0.15);
-            config.shinyDetector.sparkleRoi = det["sparkle_roi"].as<std::string>("sparkle_region");
-            config.shinyDetector.brightnessThreshold = det["brightness_threshold"].as<int>(240);
-            config.shinyDetector.minBrightPixelRatio = det["min_bright_pixel_ratio"].as<double>(0.005);
-            config.shinyDetector.minConsecutiveFrames = det["min_consecutive_frames"].as<int>(3);
-        }
-
-        // Fusion
-        if (auto fusion = root["fusion"])
-        {
-            config.fusion.shinyThreshold = fusion["shiny_threshold"].as<double>(0.55);
-            config.fusion.uncertainThreshold = fusion["uncertain_threshold"].as<double>(0.35);
+            config.shinyDetector = ParseShinyDetector(det);
         }
 
         // Input actions per state
@@ -589,9 +423,9 @@ namespace SH3DS::Core
 
         // Hunt behaviour
         config.shinyCheckState = root["shiny_check_state"].as<std::string>("");
-        config.shinyCheckFrames = root["shiny_check_frames"].as<int>(15);
-        config.shinyCheckDelayMs = root["shiny_check_delay_ms"].as<int>(1500);
-        config.onShinyAction = root["on_shiny_action"].as<std::string>("stop");
+        config.shinyCheckFrames = root["shiny_check_frames"].as<int>(config.shinyCheckFrames);
+        config.shinyCheckDelayMs = root["shiny_check_delay_ms"].as<int>(config.shinyCheckDelayMs);
+        config.shinyCheckTimeoutMs = root["shiny_check_timeout_ms"].as<int>(config.shinyCheckTimeoutMs);
 
         if (auto alert = root["alert"])
         {
@@ -603,16 +437,13 @@ namespace SH3DS::Core
         {
             if (auto onStuck = recovery["on_stuck"])
             {
-                config.onStuck.action = onStuck["action"].as<std::string>("soft_reset");
-                config.onStuck.maxRetries = onStuck["max_retries"].as<int>(5);
-            }
-            if (auto onFail = recovery["on_detection_failure"])
-            {
-                config.onDetectionFailure.action = onFail["action"].as<std::string>("skip");
-                config.onDetectionFailure.maxConsecutive = onFail["max_consecutive"].as<int>(10);
+                config.onStuck.maxRetries = onStuck["max_retries"].as<int>(config.onStuck.maxRetries);
+                config.onStuck.resumeState = onStuck["resume_state"].as<std::string>("");
+                config.onStuck.settleMs = onStuck["settle_ms"].as<int>(config.onStuck.settleMs);
             }
         }
 
+        ValidateReferences(config);
         return config;
     }
 
@@ -620,91 +451,14 @@ namespace SH3DS::Core
     {
         HuntConfig config;
         config.huntId = unified.huntId;
-        config.huntName = unified.huntName;
         config.targetPokemon = unified.targetPokemon;
         config.shinyCheckState = unified.shinyCheckState;
         config.shinyCheckFrames = unified.shinyCheckFrames;
         config.shinyCheckDelayMs = unified.shinyCheckDelayMs;
-        config.onShinyAction = unified.onShinyAction;
+        config.shinyCheckTimeoutMs = unified.shinyCheckTimeoutMs;
         config.actions = unified.actions;
-        config.alert = unified.alert;
         config.onStuck = unified.onStuck;
-        config.onDetectionFailure = unified.onDetectionFailure;
         return config;
-    }
-
-    DetectionProfile LoadDetectionProfile(const std::string &path)
-    {
-        YAML::Node root;
-        try
-        {
-            root = YAML::LoadFile(path);
-        }
-        catch (const YAML::Exception &e)
-        {
-            throw std::runtime_error("Failed to load detection profile: " + std::string(e.what()));
-        }
-
-        DetectionProfile profile;
-
-        if (auto det = root["detection"])
-        {
-            profile.profileId = det["profile_id"].as<std::string>("");
-            profile.game = det["game"].as<std::string>("");
-            profile.pokemon = det["pokemon"].as<std::string>("");
-
-            if (auto methods = det["methods"])
-            {
-                for (const auto &methodNode : methods)
-                {
-                    DetectionMethodConfig method;
-                    method.method = methodNode["method"].as<std::string>("");
-                    method.weight = methodNode["weight"].as<double>(1.0);
-
-                    // dominant_color params
-                    if (methodNode["normal_hsv_lower"])
-                    {
-                        method.normalHsvLower = ParseScalar(methodNode["normal_hsv_lower"]);
-                    }
-                    if (methodNode["normal_hsv_upper"])
-                    {
-                        method.normalHsvUpper = ParseScalar(methodNode["normal_hsv_upper"]);
-                    }
-                    if (methodNode["shiny_hsv_lower"])
-                    {
-                        method.shinyHsvLower = ParseScalar(methodNode["shiny_hsv_lower"]);
-                    }
-                    if (methodNode["shiny_hsv_upper"])
-                    {
-                        method.shinyHsvUpper = ParseScalar(methodNode["shiny_hsv_upper"]);
-                    }
-                    method.shinyRatioThreshold = methodNode["shiny_ratio_threshold"].as<double>(0.12);
-                    method.normalRatioThreshold = methodNode["normal_ratio_threshold"].as<double>(0.12);
-
-                    // histogram_compare params
-                    method.referenceNormal = methodNode["reference_normal"].as<std::string>("");
-                    method.referenceShiny = methodNode["reference_shiny"].as<std::string>("");
-                    method.compareMethod = methodNode["compare_method"].as<std::string>("correlation");
-                    method.differentialThreshold = methodNode["differential_threshold"].as<double>(0.15);
-
-                    // sparkle params
-                    method.sparkleRoi = methodNode["sparkle_roi"].as<std::string>("sparkle_region");
-                    method.brightnessThreshold = methodNode["brightness_threshold"].as<int>(240);
-                    method.minBrightPixelRatio = methodNode["min_bright_pixel_ratio"].as<double>(0.005);
-                    method.minConsecutiveFrames = methodNode["min_consecutive_frames"].as<int>(3);
-
-                    profile.methods.push_back(method);
-                }
-            }
-
-            if (auto fusion = det["fusion"])
-            {
-                profile.fusion.shinyThreshold = fusion["shiny_threshold"].as<double>(0.55);
-                profile.fusion.uncertainThreshold = fusion["uncertain_threshold"].as<double>(0.35);
-            }
-        }
-
-        return profile;
     }
 
 } // namespace SH3DS::Core

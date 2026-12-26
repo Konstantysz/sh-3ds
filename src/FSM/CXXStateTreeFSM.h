@@ -36,7 +36,6 @@ namespace SH3DS::FSM
             std::string id;                                 ///< State identifier
             std::vector<std::string> transitionsTo;         ///< Allowed target states (empty = no transitions)
             int maxDurationS = 60;                          ///< Watchdog timeout
-            bool shinyCheck = false;                        ///< Whether this state triggers shiny detection
             Core::StateDetectionParams detectionParameters; ///< Detection parameters (from YAML)
         };
 
@@ -93,6 +92,8 @@ namespace SH3DS::FSM
             const SH3DS::Core::ROISet &bottomRois) override;
 
         void Reset() override;
+
+        void ResetTo(const Core::GameState &state) override;
 
         bool IsStuck() const override;
 

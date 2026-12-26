@@ -6,6 +6,7 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace SH3DS::FSM
 {
@@ -157,8 +158,18 @@ namespace SH3DS::FSM
 
     void CXXStateTreeFSM::Reset()
     {
+        ResetTo(initialState);
+    }
+
+    void CXXStateTreeFSM::ResetTo(const Core::GameState &state)
+    {
+        if (state != initialState && FindStateConfig(state) == nullptr)
+        {
+            throw std::invalid_argument("CXXStateTreeFSM: unknown state '" + state + "'");
+        }
+
         CXXStateTree::StateTree::Builder treeBuilder;
-        treeBuilder.initial(initialState);
+        treeBuilder.initial(state);
         for (const auto &stateConfig : stateConfigs)
         {
             treeBuilder.state(stateConfig.id, [&stateConfig](CXXStateTree::State &s) {
@@ -170,7 +181,7 @@ namespace SH3DS::FSM
         }
         tree = std::make_unique<CXXStateTree::StateTree>(treeBuilder.build());
 
-        currentState = initialState;
+        currentState = state;
         stateEnteredAt = std::chrono::steady_clock::now();
         pendingState.clear();
         pendingFrameCount = 0;

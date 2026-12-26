@@ -6,7 +6,7 @@ target_link_libraries(TestMjpegPipeline PRIVATE SH3DS::Core SH3DS::Capture SH3DS
 
 sh3ds_add_test(TestXYStarterFennekinReplay TestXYStarterFennekinReplay.cpp FSM integration)
 target_link_libraries(TestXYStarterFennekinReplay PRIVATE
-    SH3DS::Core SH3DS::Capture SH3DS::FSM SH3DS::Vision)
+    SH3DS::Core SH3DS::Capture SH3DS::FSM SH3DS::Vision SH3DS::Pipeline)
 target_compile_definitions(TestXYStarterFennekinReplay PRIVATE
     SH3DS_REPO_ROOT="${CMAKE_SOURCE_DIR}")
 

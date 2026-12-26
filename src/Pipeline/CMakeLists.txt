@@ -17,6 +17,10 @@ target_link_libraries(
     SH3DS::Input
 )
 
+if(WIN32)
+    target_link_libraries(sh3ds_pipeline PRIVATE winmm) # PlaySoundW
+endif()
+
 sh3ds_set_warnings(sh3ds_pipeline)
 sh3ds_configure_visual_studio_target(
   sh3ds_pipeline

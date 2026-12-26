@@ -3,201 +3,289 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <optional>
+#include <thread>
+
 namespace
 {
-    SH3DS::Core::HuntConfig MakeConfig(const std::string &shinyCheckState = "check_state", int shinyCheckFrames = 5)
+
+    constexpr uint32_t kSoftResetCombo = 0x030CU; // L | R | SELECT | START
+
+    SH3DS::Core::InputAction MakeAction(const std::vector<std::string> &buttons, bool repeat = false)
+    {
+        SH3DS::Core::InputAction action;
+        action.buttons = buttons;
+        action.holdMs = 1;
+        action.waitAfterMs = 0;
+        action.repeat = repeat;
+        return action;
+    }
+
+    /// Check state "summary" with the soft reset as its only action. Verdicts need 3 equal frames within 1000 ms.
+    SH3DS::Core::HuntConfig MakeConfig()
     {
         SH3DS::Core::HuntConfig config;
         config.huntId = "test_hunt";
-        config.shinyCheckState = shinyCheckState;
-        config.shinyCheckFrames = shinyCheckFrames;
-        config.shinyCheckDelayMs = 0;
+        config.shinyCheckState = "summary";
+        config.shinyCheckFrames = 3;
+        config.shinyCheckDelayMs = 100;
+        config.shinyCheckTimeoutMs = 1000;
+        config.onStuck.maxRetries = 3;
+        config.actions["summary"] = { MakeAction({ "L", "R", "SELECT", "START" }) };
         return config;
     }
 
-    SH3DS::Core::HuntConfig MakeConfigWithAction(const std::string &state, const std::vector<std::string> &buttons)
+    std::optional<SH3DS::Core::ShinyResult> Verdict(SH3DS::Core::ShinyVerdict verdict)
     {
-        SH3DS::Core::HuntConfig config;
-        config.huntId = "test_hunt";
-        config.shinyCheckState = "";
-        SH3DS::Core::InputAction action;
-        action.buttons = buttons;
-        action.holdMs = 0;
-        action.waitAfterMs = 0;
-        config.actions[state] = { action };
-        return config;
+        SH3DS::Core::ShinyResult result;
+        result.verdict = verdict;
+        result.details = "test";
+        return result;
     }
 
 } // namespace
 
-TEST(SoftResetStrategy, NullDetectorWaitsWithoutCheckShinyLoop)
+TEST(SoftResetStrategy, ConfirmedNotShinyResetsAndCountsOneEncounter)
 {
-    // shinyCheckState is set, but no detector exists — orchestrator always passes nullopt.
-    // Strategy should wait for a result and never spam explicit CheckShiny actions.
-    auto config = MakeConfig("check_state", 3);
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
 
-    auto noResult = std::optional<SH3DS::Core::ShinyResult>{};
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(SH3DS::Core::ShinyVerdict::NotShiny))
+                  .decision.action,
+        SH3DS::Core::HuntAction::Wait);
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(210), Verdict(SH3DS::Core::ShinyVerdict::NotShiny))
+                  .decision.action,
+        SH3DS::Core::HuntAction::Wait);
+    const auto decision =
+        strategy.Tick("summary", std::chrono::milliseconds(220), Verdict(SH3DS::Core::ShinyVerdict::NotShiny));
 
-    int checkShinyCount = 0;
-    int waitCount = 0;
+    EXPECT_EQ(decision.decision.action, SH3DS::Core::HuntAction::SendInput);
+    EXPECT_EQ(decision.command.buttonsPressed, kSoftResetCombo);
+    EXPECT_EQ(strategy.Stats().encounters, 1u);
+    EXPECT_EQ(strategy.Stats().shiniesFound, 0u);
+}
+
+TEST(SoftResetStrategy, ConfirmedShinyAlertsAndNeverResets)
+{
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
+
+    SH3DS::Core::HuntAction last = SH3DS::Core::HuntAction::Wait;
+    for (int i = 0; i < 3; ++i)
+    {
+        last = strategy.Tick("summary", std::chrono::milliseconds(200 + i), Verdict(SH3DS::Core::ShinyVerdict::Shiny))
+                   .decision.action;
+    }
+    EXPECT_EQ(last, SH3DS::Core::HuntAction::AlertShiny);
+    EXPECT_EQ(strategy.Stats().encounters, 1u);
+    EXPECT_EQ(strategy.Stats().shiniesFound, 1u);
+
+    // Even wrong later verdicts, state changes and the watchdog must not send input after the alert.
     for (int i = 0; i < 20; ++i)
     {
-        auto decision = strategy.Tick("check_state", std::chrono::milliseconds(9999), noResult);
-        if (decision.decision.action == SH3DS::Core::HuntAction::CheckShiny)
-        {
-            ++checkShinyCount;
-        }
-        if (decision.decision.action == SH3DS::Core::HuntAction::Wait)
-        {
-            ++waitCount;
-        }
+        EXPECT_EQ(
+            strategy.Tick("summary", std::chrono::milliseconds(5000), Verdict(SH3DS::Core::ShinyVerdict::NotShiny))
+                .decision.action,
+            SH3DS::Core::HuntAction::Wait);
+        EXPECT_EQ(strategy.Tick("other", std::chrono::milliseconds(5000), std::nullopt).decision.action,
+            SH3DS::Core::HuntAction::Wait);
+        EXPECT_EQ(strategy.OnStuck().decision.action, SH3DS::Core::HuntAction::Wait);
     }
-
-    EXPECT_EQ(checkShinyCount, 0);
-    EXPECT_EQ(waitCount, 20);
 }
 
-TEST(SoftResetStrategy, EmptyShinyCheckStateSkipsCheck)
+TEST(SoftResetStrategy, SingleOutlierFrameDoesNotDecide)
 {
-    // If shinyCheckState is empty, strategy should never return CheckShiny.
-    auto config = MakeConfig("");
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
 
-    auto noResult = std::optional<SH3DS::Core::ShinyResult>{};
-
-    for (int i = 0; i < 5; ++i)
+    // The run of equal verdicts restarts at each change, so none of these ticks may decide.
+    for (const auto verdict : { SH3DS::Core::ShinyVerdict::NotShiny,
+             SH3DS::Core::ShinyVerdict::NotShiny,
+             SH3DS::Core::ShinyVerdict::Shiny,
+             SH3DS::Core::ShinyVerdict::NotShiny,
+             SH3DS::Core::ShinyVerdict::NotShiny,
+             SH3DS::Core::ShinyVerdict::Uncertain,
+             SH3DS::Core::ShinyVerdict::NotShiny,
+             SH3DS::Core::ShinyVerdict::NotShiny })
     {
-        auto decision = strategy.Tick("any_state", std::chrono::milliseconds(0), noResult);
-        EXPECT_NE(decision.decision.action, SH3DS::Core::HuntAction::CheckShiny);
+        EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(verdict)).decision.action,
+            SH3DS::Core::HuntAction::Wait);
+    }
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(SH3DS::Core::ShinyVerdict::NotShiny))
+                  .decision.action,
+        SH3DS::Core::HuntAction::SendInput);
+}
+
+TEST(SoftResetStrategy, UncertainStopsAfterTimeoutAndNeverResets)
+{
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
+
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(1099), Verdict(SH3DS::Core::ShinyVerdict::Uncertain))
+                  .decision.action,
+        SH3DS::Core::HuntAction::Wait);
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(1100), Verdict(SH3DS::Core::ShinyVerdict::Uncertain))
+                  .decision.action,
+        SH3DS::Core::HuntAction::AlertUncertain);
+    EXPECT_EQ(strategy.Stats().encounters, 1u);
+    EXPECT_EQ(strategy.Stats().uncertainChecks, 1u);
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(1200), Verdict(SH3DS::Core::ShinyVerdict::NotShiny))
+                  .decision.action,
+        SH3DS::Core::HuntAction::Wait);
+}
+
+TEST(SoftResetStrategy, MissingDetectorResultStopsAfterTimeout)
+{
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
+
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(500), std::nullopt).decision.action,
+        SH3DS::Core::HuntAction::Wait);
+    EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(2000), std::nullopt).decision.action,
+        SH3DS::Core::HuntAction::AlertUncertain);
+}
+
+TEST(SoftResetStrategy, NoVerdictBeforeDelay)
+{
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
+
+    for (int i = 0; i < 10; ++i)
+    {
+        EXPECT_EQ(strategy.Tick("summary", std::chrono::milliseconds(99), Verdict(SH3DS::Core::ShinyVerdict::Shiny))
+                      .decision.action,
+            SH3DS::Core::HuntAction::Wait);
     }
 }
 
-TEST(SoftResetStrategy, ShinyResultTriggersAlert)
+TEST(SoftResetStrategy, LeavingCheckStateWithoutVerdictStops)
 {
-    auto config = MakeConfig("check_state");
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
 
-    SH3DS::Core::ShinyResult shiny{
-        .verdict = SH3DS::Core::ShinyVerdict::Shiny,
-        .confidence = 0.9,
-        .method = "dominant_color",
-        .details = "shiny detected",
-        .debugImage = {},
-    };
-
-    auto decision = strategy.Tick("check_state", std::chrono::milliseconds(9999), shiny);
-    EXPECT_EQ(decision.decision.action, SH3DS::Core::HuntAction::AlertShiny);
+    strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(SH3DS::Core::ShinyVerdict::Shiny));
+    EXPECT_EQ(strategy.Tick("resetting", std::chrono::milliseconds(0), std::nullopt).decision.action,
+        SH3DS::Core::HuntAction::AlertUncertain);
 }
 
-TEST(SoftResetStrategy, NotShinyResultContinues)
+TEST(SoftResetStrategy, StuckInCheckStateWithoutVerdictStops)
 {
-    auto config = MakeConfig("check_state");
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
 
-    SH3DS::Core::ShinyResult notShiny{
-        .verdict = SH3DS::Core::ShinyVerdict::NotShiny,
-        .confidence = 0.95,
-        .method = "dominant_color",
-        .details = "not shiny",
-        .debugImage = {},
-    };
-
-    auto decision = strategy.Tick("check_state", std::chrono::milliseconds(9999), notShiny);
-    // After NotShiny verdict, strategy falls through to action lookup (no actions -> Wait)
-    EXPECT_NE(decision.decision.action, SH3DS::Core::HuntAction::CheckShiny);
-    EXPECT_NE(decision.decision.action, SH3DS::Core::HuntAction::AlertShiny);
+    strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(SH3DS::Core::ShinyVerdict::Shiny));
+    EXPECT_EQ(strategy.OnStuck().decision.action, SH3DS::Core::HuntAction::AlertUncertain);
 }
 
-TEST(SoftResetStrategy, ShinyCheckResolvesOncePerStateEntry)
+TEST(SoftResetStrategy, StuckRecoveriesAbortWhenNoEncounterCompletes)
 {
-    auto config = MakeConfig("check_state");
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
 
-    SH3DS::Core::ShinyResult notShiny{
-        .verdict = SH3DS::Core::ShinyVerdict::NotShiny,
-        .confidence = 0.95,
-        .method = "dominant_color",
-        .details = "not shiny",
-        .debugImage = {},
-    };
-    SH3DS::Core::ShinyResult shiny{
-        .verdict = SH3DS::Core::ShinyVerdict::Shiny,
-        .confidence = 0.99,
-        .method = "dominant_color",
-        .details = "shiny",
-        .debugImage = {},
-    };
-
-    // First result resolves check for this state entry.
-    auto first = strategy.Tick("check_state", std::chrono::milliseconds(9999), notShiny);
-    EXPECT_NE(first.decision.action, SH3DS::Core::HuntAction::AlertShiny);
-
-    // Subsequent frames in the same state should not re-evaluate shiny result.
-    auto second = strategy.Tick("check_state", std::chrono::milliseconds(9999), shiny);
-    EXPECT_NE(second.decision.action, SH3DS::Core::HuntAction::AlertShiny);
+    // Each recovery changes the FSM state. That must not restart the retry counter.
+    for (int i = 0; i < 3; ++i)
+    {
+        strategy.Tick("title", std::chrono::milliseconds(0), std::nullopt);
+        strategy.Tick("cutscene", std::chrono::milliseconds(0), std::nullopt);
+        const auto decision = strategy.OnStuck();
+        EXPECT_EQ(decision.decision.action, SH3DS::Core::HuntAction::SendInput);
+        EXPECT_EQ(decision.command.buttonsPressed, kSoftResetCombo);
+    }
+    strategy.Tick("title", std::chrono::milliseconds(0), std::nullopt);
+    EXPECT_EQ(strategy.OnStuck().decision.action, SH3DS::Core::HuntAction::Abort);
+    EXPECT_EQ(strategy.Stats().watchdogRecoveries, 3u);
 }
 
-TEST(SoftResetStrategy, ResetClearsShinyCheckResolution)
+TEST(SoftResetStrategy, CompletedEncounterRestartsRetryCounter)
 {
-    auto config = MakeConfig("check_state");
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
 
-    SH3DS::Core::ShinyResult shiny{
-        .verdict = SH3DS::Core::ShinyVerdict::Shiny,
-        .confidence = 0.99,
-        .method = "dominant_color",
-        .details = "shiny",
-        .debugImage = {},
-    };
-    SH3DS::Core::ShinyResult notShiny{
-        .verdict = SH3DS::Core::ShinyVerdict::NotShiny,
-        .confidence = 0.95,
-        .method = "dominant_color",
-        .details = "not shiny",
-        .debugImage = {},
-    };
-
-    // Resolve state once as NotShiny.
-    strategy.Tick("check_state", std::chrono::milliseconds(9999), notShiny);
-
-    // Reset should allow a fresh determination.
-    strategy.Reset();
-    auto decision = strategy.Tick("check_state", std::chrono::milliseconds(9999), shiny);
-    EXPECT_EQ(decision.decision.action, SH3DS::Core::HuntAction::AlertShiny);
+    for (int round = 0; round < 3; ++round)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            strategy.Tick("title", std::chrono::milliseconds(0), std::nullopt);
+            ASSERT_EQ(strategy.OnStuck().decision.action, SH3DS::Core::HuntAction::SendInput) << "round " << round;
+        }
+        for (int i = 0; i < 3; ++i)
+        {
+            strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(SH3DS::Core::ShinyVerdict::NotShiny));
+        }
+    }
+    EXPECT_EQ(strategy.Stats().encounters, 3u);
 }
 
-TEST(SoftResetStrategy, KnownButtonNameProducesCorrectBits)
+TEST(SoftResetStrategy, PauseSeparatesRepeatedPresses)
 {
-    // D_RIGHT = 0x0010 (per InputCommand.h). A config using "D_RIGHT" must produce non-zero bits.
-    auto config = MakeConfigWithAction("nav_state", { "D_RIGHT" });
+    // The game must see a released button between two presses.
+    auto config = MakeConfig();
+    auto action = MakeAction({ "A" }, true);
+    action.holdMs = 20;
+    action.waitAfterMs = 20;
+    config.actions["cutscene"] = { action };
     SH3DS::Strategy::SoftResetStrategy strategy(config);
 
-    auto decision = strategy.Tick("nav_state", std::chrono::milliseconds(0), std::nullopt);
+    const auto first = strategy.Tick("cutscene", std::chrono::milliseconds(0), std::nullopt);
+    ASSERT_EQ(first.decision.action, SH3DS::Core::HuntAction::SendInput);
+    EXPECT_EQ(first.decision.delay, std::chrono::milliseconds(20));
+
+    const auto pressedAt = std::chrono::steady_clock::now();
+    while (strategy.Tick("cutscene", std::chrono::milliseconds(0), std::nullopt).decision.action
+           != SH3DS::Core::HuntAction::SendInput)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    EXPECT_GE(std::chrono::steady_clock::now() - pressedAt, std::chrono::milliseconds(39));
+}
+
+TEST(SoftResetStrategy, SequenceContinuesAtFirstRepeatAction)
+{
+    auto config = MakeConfig();
+    config.actions["menu"] = { MakeAction({ "X" }), MakeAction({ "A" }, true), MakeAction({ "B" }, true) };
+    SH3DS::Strategy::SoftResetStrategy strategy(config);
+
+    std::vector<uint32_t> pressed;
+    while (pressed.size() < 5)
+    {
+        const auto decision = strategy.Tick("menu", std::chrono::milliseconds(0), std::nullopt);
+        if (decision.decision.action == SH3DS::Core::HuntAction::SendInput)
+        {
+            pressed.push_back(decision.command.buttonsPressed);
+        }
+    }
+    EXPECT_EQ(pressed, (std::vector<uint32_t>{ 0x400, 0x001, 0x002, 0x001, 0x002 }));
+}
+
+TEST(SoftResetStrategy, TouchActionUsesBottomScreenPixels)
+{
+    auto config = MakeConfig();
+    SH3DS::Core::InputAction action;
+    action.touch = true;
+    action.touchX = 0.25f;
+    action.touchY = 0.5f;
+    config.actions["menu"] = { action };
+    SH3DS::Strategy::SoftResetStrategy strategy(config);
+
+    const auto decision = strategy.Tick("menu", std::chrono::milliseconds(0), std::nullopt);
     ASSERT_EQ(decision.decision.action, SH3DS::Core::HuntAction::SendInput);
-    EXPECT_EQ(decision.command.buttonsPressed, static_cast<uint32_t>(SH3DS::Input::Button::DRight));
+    EXPECT_TRUE(decision.command.touch.touching);
+    EXPECT_EQ(decision.command.touch.x, 80);
+    EXPECT_EQ(decision.command.touch.y, 120);
 }
 
 TEST(SoftResetStrategy, UnknownButtonNameProducesZeroBits)
 {
-    // "DPAD_RIGHT" is the old wrong alias — should produce 0 bits (LOG_WARN emitted).
-    auto config = MakeConfigWithAction("nav_state", { "DPAD_RIGHT" });
+    auto config = MakeConfig();
+    config.actions["menu"] = { MakeAction({ "DPAD_RIGHT" }) };
     SH3DS::Strategy::SoftResetStrategy strategy(config);
 
-    auto decision = strategy.Tick("nav_state", std::chrono::milliseconds(0), std::nullopt);
-    ASSERT_EQ(decision.decision.action, SH3DS::Core::HuntAction::SendInput);
-    EXPECT_EQ(decision.command.buttonsPressed, 0u);
+    EXPECT_EQ(strategy.Tick("menu", std::chrono::milliseconds(0), std::nullopt).command.buttonsPressed, 0u);
 }
 
-TEST(SoftResetStrategy, MultipleKnownButtonsCombineCorrectly)
+TEST(SoftResetStrategy, ResetAllowsNewHuntAfterAlert)
 {
-    // L + R + SELECT + START used for soft reset = 0x0200 | 0x0100 | 0x0004 | 0x0008 = 0x030C
-    auto config = MakeConfigWithAction("soft_reset", { "L", "R", "SELECT", "START" });
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
+    SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
+    strategy.Tick("summary", std::chrono::milliseconds(5000), Verdict(SH3DS::Core::ShinyVerdict::Uncertain));
 
-    auto decision = strategy.Tick("soft_reset", std::chrono::milliseconds(0), std::nullopt);
-    ASSERT_EQ(decision.decision.action, SH3DS::Core::HuntAction::SendInput);
-    EXPECT_EQ(decision.command.buttonsPressed,
-        static_cast<uint32_t>(SH3DS::Input::Button::L) | static_cast<uint32_t>(SH3DS::Input::Button::R)
-            | static_cast<uint32_t>(SH3DS::Input::Button::Select) | static_cast<uint32_t>(SH3DS::Input::Button::Start));
+    strategy.Reset();
+    EXPECT_EQ(strategy.Stats().encounters, 0u);
+    SH3DS::Core::HuntAction last = SH3DS::Core::HuntAction::Wait;
+    for (int i = 0; i < 3; ++i)
+    {
+        last = strategy.Tick("summary", std::chrono::milliseconds(200), Verdict(SH3DS::Core::ShinyVerdict::NotShiny))
+                   .decision.action;
+    }
+    EXPECT_EQ(last, SH3DS::Core::HuntAction::SendInput);
 }

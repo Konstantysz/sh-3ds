@@ -78,12 +78,11 @@ namespace SH3DS::Core
      */
     enum class HuntAction
     {
-        Wait,
-        SendInput,
-        CheckShiny,
-        AlertShiny,
-        Reset,
-        Abort,
+        Wait,           ///< Do nothing on this tick
+        SendInput,      ///< Send the attached input command
+        AlertShiny,     ///< Shiny confirmed: stop and call the user
+        AlertUncertain, ///< No safe verdict: stop and call the user, never reset
+        Abort,          ///< Unrecoverable: stop
     };
 
     /**
@@ -101,12 +100,10 @@ namespace SH3DS::Core
      */
     struct HuntStatistics
     {
-        uint64_t encounters = 0;                                  ///< Number of encounters
-        uint64_t shiniesFound = 0;                                ///< Number of shinies found
-        std::chrono::steady_clock::time_point huntStarted = {};   ///< Time when the hunt started
-        std::chrono::steady_clock::time_point lastEncounter = {}; ///< Time of the last encounter
-        double avgCycleSeconds = 0.0;                             ///< Average time per cycle in seconds
-        uint64_t errors = 0;                                      ///< Number of errors
-        uint64_t watchdogRecoveries = 0;                          ///< Number of watchdog recoveries
+        uint64_t encounters = 0;         ///< Checked Pokemon, including shiny and uncertain ones
+        uint64_t shiniesFound = 0;       ///< Confirmed shinies
+        uint64_t uncertainChecks = 0;    ///< Checks without a safe verdict (the bot stopped)
+        uint64_t watchdogRecoveries = 0; ///< Soft resets forced by the watchdog
+        double huntSeconds = 0.0;        ///< Time with automation running, in seconds
     };
 } // namespace SH3DS::Core

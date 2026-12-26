@@ -133,8 +133,8 @@ TEST(HuntStatistics, DefaultZeroed)
     SH3DS::Core::HuntStatistics stats;
     EXPECT_EQ(stats.encounters, 0u);
     EXPECT_EQ(stats.shiniesFound, 0u);
-    EXPECT_DOUBLE_EQ(stats.avgCycleSeconds, 0.0);
-    EXPECT_EQ(stats.errors, 0u);
+    EXPECT_EQ(stats.uncertainChecks, 0u);
+    EXPECT_DOUBLE_EQ(stats.huntSeconds, 0.0);
     EXPECT_EQ(stats.watchdogRecoveries, 0u);
 }
 
