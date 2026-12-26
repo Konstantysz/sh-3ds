@@ -32,6 +32,7 @@
 ### Removed
 
 - `ConfigDrivenFSM`, `HistogramDetector`, the old split config loaders, and config fields without effect
+
 ## [0.2.1] - 2026-03-17
 
 ### Added
