@@ -5,7 +5,6 @@
 #include <opencv2/imgproc.hpp>
 
 #include <algorithm>
-#include <map>
 #include <string>
 
 namespace
@@ -99,55 +98,9 @@ namespace SH3DS::Vision
         };
     }
 
-    Core::ShinyResult DominantColorDetector::DetectSequence(std::span<const cv::Mat> rois) const
-    {
-        if (rois.empty())
-        {
-            return { .verdict = Core::ShinyVerdict::Uncertain,
-                .confidence = 0.0,
-                .method = "dominant_color",
-                .details = {},
-                .debugImage = {} };
-        }
-
-        std::map<Core::ShinyVerdict, int> votes;
-        std::map<Core::ShinyVerdict, double> totalConfidence;
-
-        for (const auto &roi : rois)
-        {
-            auto res = Detect(roi);
-            votes[res.verdict]++;
-            totalConfidence[res.verdict] += res.confidence;
-        }
-
-        // Find the verdict with the most votes
-        Core::ShinyVerdict winner = Core::ShinyVerdict::Uncertain;
-        int maxVotes = -1;
-
-        for (const auto &[verdict, count] : votes)
-        {
-            if (count > maxVotes)
-            {
-                maxVotes = count;
-                winner = verdict;
-            }
-        }
-
-        return { .verdict = winner,
-            .confidence = totalConfidence[winner] / static_cast<double>(maxVotes),
-            .method = "dominant_color",
-            .details = "sequence_majority_vote: count=" + std::to_string(maxVotes) + "/" + std::to_string(rois.size()),
-            .debugImage = {} };
-    }
-
     std::string DominantColorDetector::ProfileId() const
     {
         return id;
-    }
-
-    void DominantColorDetector::Reset()
-    {
-        // No internal state to reset for single-frame detection
     }
 
     std::unique_ptr<ShinyDetector> DominantColorDetector::CreateDominantColorDetector(

@@ -2,7 +2,6 @@
 
 #include "ShinyDetector.h"
 
-#include <span>
 #include <string>
 
 namespace SH3DS::Vision
@@ -26,19 +25,9 @@ namespace SH3DS::Vision
         Core::ShinyResult Detect(const cv::Mat &pokemonRoi) const override;
 
         /**
-         * @brief Detects shiny status from a sequence of ROI frames (uses middle frame).
-         */
-        Core::ShinyResult DetectSequence(std::span<const cv::Mat> rois) const override;
-
-        /**
          * @brief Returns the profile identifier.
          */
         std::string ProfileId() const override;
-
-        /**
-         * @brief Resets internal state (no-op for this stateless detector).
-         */
-        void Reset() override;
 
         /**
          * @brief Create a dominant color detector.

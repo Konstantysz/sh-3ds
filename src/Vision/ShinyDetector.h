@@ -6,7 +6,6 @@
 #include <opencv2/core.hpp>
 
 #include <memory>
-#include <span>
 #include <string>
 
 namespace SH3DS::Vision
@@ -27,21 +26,9 @@ namespace SH3DS::Vision
         virtual Core::ShinyResult Detect(const cv::Mat &pokemonRoi) const = 0;
 
         /**
-         * @brief Detect shiny Pokemon in a sequence of images.
-         * @param rois The sequence of image regions containing the Pokemon.
-         * @return The shiny detection result.
-         */
-        virtual Core::ShinyResult DetectSequence(std::span<const cv::Mat> rois) const = 0;
-
-        /**
          * @brief Get the profile ID.
          * @return The profile ID.
          */
         virtual std::string ProfileId() const = 0;
-
-        /**
-         * @brief Reset the detector.
-         */
-        virtual void Reset() = 0;
     };
 } // namespace SH3DS::Vision
