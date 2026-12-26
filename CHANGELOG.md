@@ -32,6 +32,11 @@
 ### Removed
 
 - `ConfigDrivenFSM`, `HistogramDetector`, the old split config loaders, and config fields without effect
+## [0.2.1] - 2026-03-17
+
+### Added
+
+- Initial README with architecture overview, build instructions, configuration reference, and hunt profile documentation
 
 ## [0.2.0] - 2026-03-15
 
