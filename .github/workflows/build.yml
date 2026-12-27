@@ -1,0 +1,65 @@
+name: Build and Unit Tests
+
+on:
+  push:
+    branches: [ main, dev ]  # a pull request can read only the caches of its base branch
+  pull_request:
+
+jobs:
+  build:
+    name: Build and run unit tests
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up the MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      # After the MSVC step, which sets VCPKG_ROOT to the vcpkg of Visual Studio.
+      - name: Set up vcpkg at the pinned baseline
+        id: vcpkg
+        run: |
+          $baseline = (Get-Content vcpkg.json | ConvertFrom-Json).'builtin-baseline'
+          $root = "$env:RUNNER_TEMP\vcpkg"
+          git clone https://github.com/microsoft/vcpkg $root
+          git -C $root checkout $baseline
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          $archives = "$env:RUNNER_TEMP\vcpkg-archives"
+          New-Item -ItemType Directory $archives | Out-Null
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+          "VCPKG_BINARY_SOURCES=clear;files,$archives,readwrite" >> $env:GITHUB_ENV
+          "archives=$archives" >> $env:GITHUB_OUTPUT
+          "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+
+      # A new runner image can bring a new compiler, which changes the package hashes.
+      # The image version in the key makes sure that the new archives are saved.
+      - name: Restore vcpkg packages
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.vcpkg.outputs.archives }}
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg.outputs.image }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-
+            vcpkg-${{ runner.os }}-
+
+      - name: Configure (builds the missing vcpkg packages)
+        run: cmake --preset ninja-debug
+
+      # Saved here, so a compile error or a failed test does not lose the packages.
+      - name: Save vcpkg packages
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.vcpkg.outputs.archives }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: cmake --build --preset ninja-debug
+
+      - name: Run unit tests
+        run: ctest --preset ninja-debug-unit --no-tests=error
