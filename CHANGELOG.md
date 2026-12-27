@@ -25,6 +25,7 @@
 - A dry run does not recover a stuck state
 - Git no longer tracks `config/hardware.yaml`. Copy `config/hardware.example.yaml` to create it.
 - A pre-commit hook checks the C++ method order and the `@param` comments
+- CI builds the project and runs the unit tests on each pull request. `vcpkg.json` pins the package versions.
 
 ### Fixed
 
