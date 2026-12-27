@@ -38,17 +38,6 @@ namespace SH3DS::Input
         virtual bool ReleaseAll() = 0;
 
         /**
-         * @brief Press and release a button.
-         * @param buttons The buttons to press and release.
-         * @param holdDuration The duration to hold the buttons.
-         * @param releaseDelay The delay between releasing the buttons and pressing them again.
-         * @return True if the buttons were pressed and released successfully, false otherwise.
-         */
-        virtual bool PressAndRelease(uint32_t buttons,
-            std::chrono::milliseconds holdDuration = std::chrono::milliseconds(100),
-            std::chrono::milliseconds releaseDelay = std::chrono::milliseconds(50)) = 0;
-
-        /**
          * @brief Check if the input adapter is connected.
          * @return True if the input adapter is connected, false otherwise.
          */

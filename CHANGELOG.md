@@ -1,5 +1,44 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `Luma3DSInputAdapter` and Start/Stop automation in the GUI
+- Hunt statistics in `stats/<hunt_id>.yaml`: encounters, shinies, uncertain checks, forced resets, hunt time
+- Alarm that repeats until the user silences it, and a screenshot, at each automatic stop
+- Stop when the camera gives no frames (`camera_stall_timeout_s`)
+- `camera.rotation_degrees`, which was documented but had no effect
+- Log file (`log_file`, `log_level`), which was configured but had no effect
+- Input for the `resetting` state: skips the intro and the title screen
+
+### Changed
+
+- The bot resets only after `shiny_check_frames` consecutive `NotShiny` verdicts. An uncertain check stops the bot; before, it caused a reset.
+- `Orchestrator` is the only bot loop. The GUI supplies frames and shows the result.
+- `wait_after_ms` is now the pause after the release. Before, a repeated press could reach the game as one long press.
+- The keepalive repeats the last command each 50 ms. Before, it released all buttons.
+- Hunt configs with unknown states, ROIs, methods or buttons, or without a shiny check, are rejected at startup
+- Hardware configs with unknown keys or an unknown `console.type` are rejected at startup
+- A stuck state after the starter pick stops the bot (`recovery.on_stuck.no_reset_states`); before, it forced a reset
+- The bot stops when the camera image shows no 3DS screens (`camera_stall_timeout_s`)
+- A dry run does not recover a stuck state
+- Git no longer tracks `config/hardware.yaml`. Copy `config/hardware.example.yaml` to create it.
+- A pre-commit hook checks the C++ method order and the `@param` comments
+
+### Fixed
+
+- Shiny detector read the top screen, but the sprite is on the bottom screen
+- Touch packets used a wrong format, so the 3DS ignored them
+- Watchdog retry limit restarted at each recovery
+- Camera timeouts had no effect
+- Double free of the replay source at exit
+- Crash at exit after the camera connection was lost
+
+### Removed
+
+- `ConfigDrivenFSM`, `HistogramDetector`, the old split config loaders, and config fields without effect
+
 ## [0.2.1] - 2026-03-17
 
 ### Added

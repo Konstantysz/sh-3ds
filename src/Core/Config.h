@@ -5,7 +5,7 @@
 #include <opencv2/core.hpp>
 
 #include <array>
-#include <chrono>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -24,6 +24,7 @@ namespace SH3DS::Core
         int reconnectDelayMs = 2000;   ///< Delay between reconnection attempts in milliseconds
         int maxReconnectAttempts = 10; ///< Maximum number of reconnection attempts
         int grabTimeoutMs = 5000;      ///< Timeout for grabbing a frame in milliseconds
+        int rotationDegrees = 0;       ///< Clockwise rotation applied to each frame: 0, 90, 180 or 270
     };
 
     /**
@@ -34,10 +35,8 @@ namespace SH3DS::Core
         std::string type =
             "luma3ds";  ///< Type of console connection: "luma3ds" for Luma3DS remote play, "citra" for Citra emulator
         std::string ip; ///< IP address of the 3DS console or emulator
-        uint16_t port = 4950;          ///< Port for console connection
-        int defaultHoldMs = 120;       ///< Default hold time for buttons in milliseconds
-        int defaultReleaseMs = 80;     ///< Default release time for buttons in milliseconds
-        int keepaliveIntervalMs = 500; ///< Keep-alive interval in milliseconds
+        uint16_t port = 4950;         ///< Port for console connection
+        int keepaliveIntervalMs = 50; ///< Interval at which the last command is repeated, in milliseconds
     };
 
     /**
@@ -53,20 +52,55 @@ namespace SH3DS::Core
     };
 
     /**
+     * @brief What to do when the bot stops and needs the user.
+     */
+    struct AlertConfig
+    {
+        bool consoleBeep = true;    ///< Play a sound in a loop until the user silences it.
+        bool saveScreenshot = true; ///< Save the raw camera frame (both screens) to screenshots/.
+    };
+
+    /**
+     * @brief Recovery policy for a stuck FSM state.
+     */
+    struct RecoveryPolicy
+    {
+        int maxRetries = 5;      ///< Forced soft resets without a completed encounter before the bot aborts
+        std::string resumeState; ///< FSM state after a forced soft reset (empty = initial state)
+        int settleMs = 2000;     ///< Time after the forced soft reset during which the FSM ignores frames
+        std::vector<std::string> noResetStates; ///< Stuck in these states: stop, because a reset can lose a shiny
+    };
+
+    /**
+     * @brief 3DS screen selector.
+     */
+    enum class Screen
+    {
+        Top,
+        Bottom,
+    };
+
+    /**
      * @brief Orchestrator runtime configuration.
      */
     struct OrchestratorConfig
     {
-        double targetFps = 12.0;                 ///< Target frames per second for the orchestrator
-        int watchdogTimeoutS = 120;              ///< Watchdog timeout in seconds
-        bool dryRun = false;                     ///< Whether to run in dry-run mode (no actual actions)
-        bool recordFrames = false;               ///< Whether to record frames
-        std::string recordPath = "./recordings"; ///< Path to save recorded frames
-        std::string logLevel = "info";           ///< Log level
-        std::string logFile;                     ///< Path to log file
-        int logRotationMb = 50;                  ///< Log rotation size in megabytes
-        int logMaxFiles = 5;                     ///< Maximum number of log files
-        std::string shinyRoi = "pokemon_sprite"; ///< ROI name used for shiny detection (from hunt config)
+        // From hardware.yaml
+        double targetFps = 12.0;       ///< Replay and recording FPS
+        int cameraStallTimeoutS = 60;  ///< Stop the automation after this time without a camera frame
+        bool dryRun = false;           ///< Track the game but send no input and save no statistics
+        std::string logLevel = "info"; ///< Log level
+        std::string logFile;           ///< Path to log file (empty = console only)
+        int logRotationMb = 50;        ///< Log rotation size in megabytes
+        int logMaxFiles = 5;           ///< Maximum number of log files
+
+        // From the hunt config
+        std::string shinyRoi = "pokemon_sprite"; ///< ROI name used for shiny detection
+        Screen shinyScreen = Screen::Top;        ///< Screen that shows the Pokemon
+        std::string shinyCheckState;             ///< FSM state in which the detector runs (empty = always)
+        AlertConfig alert;                       ///< Alert settings
+        RecoveryPolicy recovery;                 ///< Watchdog recovery settings
+        std::string statisticsPath;              ///< Hunt statistics file (empty = do not save)
     };
 
     /**
@@ -94,145 +128,49 @@ namespace SH3DS::Core
     };
 
     /**
-     * @brief State detection rule for the config-driven FSM.
-     */
-    struct StateDetectionRule
-    {
-        std::string method;         ///< Detection method: "template", "hsv", "ratio"
-        std::string roi;            ///< Name of the ROI to apply detection to
-        std::string templatePath;   ///< Path to template image for template matching
-        cv::Scalar hsvLower;        ///< Lower HSV bounds for color detection
-        cv::Scalar hsvUpper;        ///< Upper HSV bounds for color detection
-        double pixelRatioMin = 0.0; ///< Minimum pixel ratio for detection
-        double pixelRatioMax = 1.0; ///< Maximum pixel ratio for detection
-        double threshold = 0.7;     ///< Threshold for detection
-    };
-
-    /**
-     * @brief Game state definition.
-     */
-    struct StateDefinition
-    {
-        std::string id;                         ///< Unique identifier for the state
-        std::string description;                ///< Description of the state
-        StateDetectionRule detection;           ///< State detection rule
-        std::vector<std::string> transitionsTo; ///< List of states that can be transitioned to from this state
-        int maxDurationS = 60;                  ///< Maximum duration of the state in seconds
-        bool shinyCheck = false;                ///< Whether to perform shiny check in this state
-    };
-
-    /**
-     * @brief Game profile (loaded from games/&lt;game&gt;.yaml).
-     */
-    struct GameProfile
-    {
-        std::string gameId;                   ///< Unique identifier for the game
-        std::string gameName;                 ///< Name of the game
-        std::vector<RoiDefinition> rois;      ///< List of ROIs for the game
-        std::string initialState = "unknown"; ///< Initial state of the game
-        std::vector<StateDefinition> states;  ///< List of states for the game
-        int debounceFrames = 3;               ///< Number of frames to debounce state transitions
-    };
-
-    /**
      * @brief Single input action in a hunt strategy.
      */
     struct InputAction
     {
-        std::vector<std::string> buttons; ///< List of buttons to press
-        int holdMs = 120;                 ///< Hold time for buttons in milliseconds
-        int waitAfterMs = 200;            ///< Wait time after releasing buttons in milliseconds
-        bool repeat = false;              ///< Whether to repeat the action
-        int waitMs = 0;                   ///< Wait time before repeating the action in milliseconds
+        std::vector<std::string> buttons; ///< List of buttons to press together
+        int holdMs = 120;                 ///< Hold time in milliseconds
+        int waitAfterMs = 200;            ///< Pause between the release and the next action in milliseconds
+        bool repeat = false;              ///< The sequence restarts at its first repeat action
+        int waitMs = 0;                   ///< For an action without input: time in state to wait for, in milliseconds
         bool touch = false;               ///< Whether to touch the screen instead of pressing buttons
         float touchX = 0.0f;              ///< Touch X coordinate (normalized 0.0-1.0 of bottom screen width)
         float touchY = 0.0f;              ///< Touch Y coordinate (normalized 0.0-1.0 of bottom screen height)
     };
 
     /**
-     * @brief Recovery policy.
-     */
-    struct RecoveryPolicy
-    {
-        std::string action = "soft_reset"; ///< Action to take on recovery
-        int maxRetries = 5;                ///< Maximum number of retries
-        int maxConsecutive = 10;           ///< Maximum number of consecutive recoveries
-    };
-
-    /**
-     * @brief Alert configuration on shiny found.
-     */
-    struct AlertConfig
-    {
-        bool consoleBeep = true;        ///< Whether to beep the console
-        bool saveScreenshot = true;     ///< Whether to save screenshot on shiny found
-        std::string logLevel = "error"; ///< Log level for alerts
-    };
-
-    /**
-     * @brief Single detection method configuration.
+     * @brief Shiny detector configuration (dominant color method).
      */
     struct DetectionMethodConfig
     {
-        std::string method;                        ///< Detection method
-        std::string roi;                           ///< ROI name to run detection on
-        double weight = 1.0;                       ///< Weight for this detection method
-        cv::Scalar normalHsvLower;                 ///< Lower HSV bounds for normal detection
-        cv::Scalar normalHsvUpper;                 ///< Upper HSV bounds for normal detection
-        cv::Scalar shinyHsvLower;                  ///< Lower HSV bounds for shiny detection
-        cv::Scalar shinyHsvUpper;                  ///< Upper HSV bounds for shiny detection
-        double shinyRatioThreshold = 0.12;         ///< Threshold for shiny detection
-        double normalRatioThreshold = 0.12;        ///< Threshold for normal detection
-        std::string referenceNormal;               ///< Path to reference normal image
-        std::string referenceShiny;                ///< Path to reference shiny image
-        std::string compareMethod = "correlation"; ///< Comparison method
-        double differentialThreshold = 0.15;       ///< Differential threshold
-        std::string sparkleRoi = "sparkle_region"; ///< ROI for sparkle detection
-        int brightnessThreshold = 240;             ///< Brightness threshold
-        double minBrightPixelRatio = 0.005;        ///< Minimum pixel ratio for brightness detection
-        int minConsecutiveFrames = 3;              ///< Minimum number of consecutive frames for detection
+        std::string method;                 ///< Detection method: "dominant_color"
+        std::string roi;                    ///< ROI name to run detection on
+        Screen screen = Screen::Top;        ///< Screen that contains the ROI
+        cv::Scalar normalHsvLower;          ///< Lower HSV bounds for normal detection
+        cv::Scalar normalHsvUpper;          ///< Upper HSV bounds for normal detection
+        cv::Scalar shinyHsvLower;           ///< Lower HSV bounds for shiny detection
+        cv::Scalar shinyHsvUpper;           ///< Upper HSV bounds for shiny detection
+        double shinyRatioThreshold = 0.12;  ///< Threshold for shiny detection
+        double normalRatioThreshold = 0.12; ///< Threshold for normal detection
     };
 
     /**
-     * @brief Fusion configuration for multi-method detection.
-     */
-    struct FusionConfig
-    {
-        double shinyThreshold = 0.55;     ///< Threshold for shiny detection
-        double uncertainThreshold = 0.35; ///< Threshold for uncertain detection
-    };
-
-    /**
-     * @brief Detection profile (loaded from detection/&lt;profile&gt;.yaml).
-     */
-    struct DetectionProfile
-    {
-        std::string profileId;                      ///< Unique identifier for the detection profile
-        std::string game;                           ///< Game for which the detection profile is defined
-        std::string pokemon;                        ///< Pokémon for which the detection profile is defined
-        std::vector<DetectionMethodConfig> methods; ///< List of detection methods
-        FusionConfig fusion;                        ///< Fusion configuration for multi-method detection
-    };
-
-    /**
-     * @brief Hunt strategy configuration (loaded from hunts/&lt;hunt&gt;.yaml).
+     * @brief The part of the hunt configuration that SoftResetStrategy needs.
      */
     struct HuntConfig
     {
         std::string huntId;                                      ///< Unique identifier for the hunt
-        std::string huntName;                                    ///< Name of the hunt
-        std::string game;                                        ///< Game for which the hunt is defined
-        std::string method;                                      ///< Method used for the hunt
         std::string targetPokemon;                               ///< Target Pokémon for the hunt
-        std::string detectionProfile;                            ///< Detection profile to use for the hunt
         std::map<std::string, std::vector<InputAction>> actions; ///< Map of actions to perform
         std::string shinyCheckState;                             ///< State to check for shiny
-        int shinyCheckFrames = 15;                               ///< Number of frames to check for shiny
+        int shinyCheckFrames = 15;                               ///< Consecutive equal verdicts that confirm a result
         int shinyCheckDelayMs = 1500;                            ///< Delay before checking for shiny
-        std::string onShinyAction = "stop";                      ///< Action to take on shiny found
-        AlertConfig alert;                                       ///< Alert configuration
+        int shinyCheckTimeoutMs = 8000;                          ///< Time for a confirmed verdict after the delay
         RecoveryPolicy onStuck;                                  ///< Recovery policy for stuck state
-        RecoveryPolicy onDetectionFailure;                       ///< Recovery policy for detection failure
     };
 
     /**
@@ -281,8 +219,8 @@ namespace SH3DS::Core
     /**
      * @brief All configuration needed to run a single hunt, loaded from one YAML file.
      *
-     * Replaces the old combination of game profile + hunt config + detection profile
-     * + detection params. Hardware (camera, console, screen warp) stays in hardware.yaml.
+     * The state graph itself (states, transitions, time limits) is C++ code in FSM::HuntProfiles.
+     * Hardware (camera, console, screen warp) stays in hardware.yaml.
      */
     struct UnifiedHuntConfig
     {
@@ -299,20 +237,18 @@ namespace SH3DS::Core
         HuntDetectionParams fsmParams; ///< Per-state HSV/threshold params + debounce
 
         // Shiny detector params
-        DetectionMethodConfig shinyDetector; ///< Dominant-color or histogram detector config
-        FusionConfig fusion;                 ///< Fusion thresholds for multi-method
+        DetectionMethodConfig shinyDetector; ///< Dominant-color detector config
 
         // Input actions per state
         std::map<std::string, std::vector<InputAction>> actions; ///< Buttons to press on each state
 
         // Hunt behaviour
-        std::string shinyCheckState;        ///< State that triggers shiny detection
-        int shinyCheckFrames = 15;          ///< Frames to sample during shiny check
-        int shinyCheckDelayMs = 1500;       ///< Delay before sampling
-        std::string onShinyAction = "stop"; ///< "stop" or "continue"
-        AlertConfig alert;                  ///< Alert settings
-        RecoveryPolicy onStuck;             ///< Stuck-state recovery policy
-        RecoveryPolicy onDetectionFailure;  ///< Detection-failure recovery policy
+        std::string shinyCheckState;    ///< State that triggers shiny detection
+        int shinyCheckFrames = 15;      ///< Consecutive equal verdicts that confirm a result
+        int shinyCheckDelayMs = 1500;   ///< Delay before sampling
+        int shinyCheckTimeoutMs = 8000; ///< Time for a confirmed verdict after the delay
+        AlertConfig alert;              ///< Alert settings
+        RecoveryPolicy onStuck;         ///< Stuck-state recovery policy
     };
 
     /**
@@ -323,37 +259,10 @@ namespace SH3DS::Core
     HardwareConfig LoadHardwareConfig(const std::string &path);
 
     /**
-     * @brief Load game profile from YAML file.
-     * @param path Path to the game profile file.
-     * @return Game profile.
-     */
-    GameProfile LoadGameProfile(const std::string &path);
-
-    /**
-     * @brief Load hunt configuration from YAML file.
-     * @param path Path to the hunt configuration file.
-     * @return Hunt configuration.
-     */
-    HuntConfig LoadHuntConfig(const std::string &path);
-
-    /**
-     * @brief Load detection profile from YAML file.
-     * @param path Path to the detection profile file.
-     * @return Detection profile.
-     */
-    DetectionProfile LoadDetectionProfile(const std::string &path);
-
-    /**
-     * @brief Load hunt detection parameters from YAML file.
-     * @param path Path to the detection parameters file.
-     * @return Hunt detection parameters.
-     */
-    HuntDetectionParams LoadHuntDetectionParams(const std::string &path);
-
-    /**
      * @brief Load a unified hunt configuration from a single YAML file.
      * @param path Path to the hunt config file.
      * @return Unified hunt configuration.
+     * @throws std::runtime_error if the file is invalid or refers to an unknown state, ROI or method.
      */
     UnifiedHuntConfig LoadUnifiedHuntConfig(const std::string &path);
 

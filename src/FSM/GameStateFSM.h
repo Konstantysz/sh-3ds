@@ -26,9 +26,16 @@ namespace SH3DS::FSM
             const SH3DS::Core::ROISet &bottomRois) = 0;
 
         /**
-         * @brief Resets the FSM.
+         * @brief Resets the FSM to its initial state.
          */
         virtual void Reset() = 0;
+
+        /**
+         * @brief Clears all tracking data and continues from the given state.
+         * @param state Known state ID.
+         * @throws std::invalid_argument if the state is unknown.
+         */
+        virtual void ResetTo(const Core::GameState &state) = 0;
 
         /**
          * @brief Checks if the FSM is stuck.

@@ -17,10 +17,6 @@ namespace SH3DS::Input
 
         bool ReleaseAll() override;
 
-        bool PressAndRelease(uint32_t buttons,
-            std::chrono::milliseconds holdDuration,
-            std::chrono::milliseconds releaseDelay) override;
-
         bool IsConnected() const override;
 
         std::string Describe() const override;

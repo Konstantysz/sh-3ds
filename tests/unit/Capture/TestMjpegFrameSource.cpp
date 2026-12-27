@@ -91,6 +91,20 @@ TEST_F(MjpegFrameSourceTest, GrabReturnsFrameWithCorrectMetadata)
     EXPECT_EQ(frame2->metadata.sequenceNumber, 1u);
 }
 
+TEST_F(MjpegFrameSourceTest, GrabAppliesRotation)
+{
+    auto config = MakeConfig(videoPath.string());
+    config.rotationDegrees = 90;
+    SH3DS::Capture::MjpegFrameSource source(config);
+    ASSERT_TRUE(source.Open());
+
+    const auto frame = source.Grab();
+    ASSERT_TRUE(frame.has_value());
+    EXPECT_EQ(frame->image.cols, 48);
+    EXPECT_EQ(frame->image.rows, 64);
+    EXPECT_EQ(frame->metadata.sourceWidth, 48);
+}
+
 TEST_F(MjpegFrameSourceTest, GrabReturnsNulloptWhenExhausted)
 {
     SH3DS::Capture::MjpegFrameSource source(MakeConfig(videoPath.string()));

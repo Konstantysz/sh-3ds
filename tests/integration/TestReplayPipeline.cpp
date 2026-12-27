@@ -82,7 +82,6 @@ protected:
             .id = "bright_screen",
             .transitionsTo = { "dark_screen" },
             .maxDurationS = 30,
-            .shinyCheck = true,
             .detectionParameters = MakeTopDetection(
                 "full_screen", "color_histogram", cv::Scalar(0, 0, 200), cv::Scalar(180, 50, 255), 0.7, 1.0, 0.5, {}),
         });

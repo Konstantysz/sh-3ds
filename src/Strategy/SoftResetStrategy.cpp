@@ -4,6 +4,8 @@
 #include "Input/InputCommand.h"
 #include "Kappa/Logger.h"
 
+#include <algorithm>
+
 namespace SH3DS::Strategy
 {
     SoftResetStrategy::SoftResetStrategy(Core::HuntConfig config) : config(std::move(config))
@@ -15,64 +17,59 @@ namespace SH3DS::Strategy
         std::chrono::milliseconds timeInState,
         const std::optional<Core::ShinyResult> &shinyResult)
     {
-        // State changed — reset action index
-        if (currentState != lastState)
+        if (halted)
         {
-            lastState = currentState;
-            actionIndex = 0;
-            waitingForShinyCheck = false;
-            consecutiveStuckCount = 0;
-            shinyCheckResolvedInState = false;
+            return { { .action = Core::HuntAction::Wait, .reason = "halted, waiting for the user" }, {} };
         }
 
-        // Check shiny only in the configured state, once per state entry.
-        if (!config.shinyCheckState.empty() && currentState == config.shinyCheckState && !shinyCheckResolvedInState)
+        if (currentState != lastState)
         {
-            // Wait for the delay before checking
-            if (timeInState < std::chrono::milliseconds(config.shinyCheckDelayMs))
+            const bool leftUncheckedPokemon = IsShinyCheckPending();
+            lastState = currentState;
+            actionIndex = 0;
+            shinyCheckResolvedInState = false;
+            candidateVerdict = Core::ShinyVerdict::Uncertain;
+            candidateCount = 0;
+            if (leftUncheckedPokemon)
+            {
+                return HaltUncertain("the game left the check screen before a verdict");
+            }
+        }
+
+        if (IsShinyCheckPending())
+        {
+            const auto delay = std::chrono::milliseconds(config.shinyCheckDelayMs);
+            if (timeInState < delay)
             {
                 return { { .action = Core::HuntAction::Wait, .reason = "waiting for shiny check delay" }, {} };
             }
 
-            if (shinyResult.has_value())
+            const auto verdict = shinyResult ? shinyResult->verdict : Core::ShinyVerdict::Uncertain;
+            candidateCount = verdict == candidateVerdict ? candidateCount + 1 : 1;
+            candidateVerdict = verdict;
+
+            // Only a repeated positive match of the normal colors permits a reset.
+            const bool confirmed =
+                verdict != Core::ShinyVerdict::Uncertain && candidateCount >= config.shinyCheckFrames;
+            if (!confirmed)
             {
-                if (shinyResult->verdict == Core::ShinyVerdict::Shiny)
+                if (timeInState >= delay + std::chrono::milliseconds(config.shinyCheckTimeoutMs))
                 {
-                    ++stats.shiniesFound;
-                    LOG_ERROR("SHINY FOUND! confidence={:.3f} method={}", shinyResult->confidence, shinyResult->method);
-                    return {
-                        { .action = Core::HuntAction::AlertShiny, .reason = "Shiny detected! " + shinyResult->details },
-                        {},
-                    };
+                    return HaltUncertain(shinyResult ? shinyResult->details : "no detector result");
                 }
-
-                if (shinyResult->verdict == Core::ShinyVerdict::NotShiny)
-                {
-                    ++stats.encounters;
-                    auto now = std::chrono::steady_clock::now();
-                    if (stats.encounters > 1)
-                    {
-                        auto elapsed = std::chrono::duration<double>(now - stats.huntStarted).count();
-                        stats.avgCycleSeconds = elapsed / static_cast<double>(stats.encounters);
-                    }
-                    stats.lastEncounter = now;
-
-                    LOG_INFO("Encounter #{}: not shiny (confidence={:.3f})", stats.encounters, shinyResult->confidence);
-
-                    shinyCheckResolvedInState = true;
-                }
-                else
-                {
-                    LOG_WARN("Strategy: shiny check is uncertain; treating as not shiny for this encounter");
-                    shinyCheckResolvedInState = true;
-                }
+                return { { .action = Core::HuntAction::Wait, .reason = "confirming shiny verdict" }, {} };
             }
-            else
+
+            shinyCheckResolvedInState = true;
+            consecutiveStuckCount = 0;
+            ++stats.encounters;
+            if (verdict == Core::ShinyVerdict::Shiny)
             {
-                // Detector is expected to run continuously in orchestrator. If no result is available
-                // in this frame, wait until one appears; do not request repeated explicit checks.
-                return { { .action = Core::HuntAction::Wait, .reason = "awaiting shiny result" }, {} };
+                ++stats.shiniesFound;
+                halted = true;
+                return { { .action = Core::HuntAction::AlertShiny, .reason = shinyResult->details }, {} };
             }
+            LOG_INFO("Encounter #{}: not shiny ({})", stats.encounters, shinyResult->details);
         }
 
         // Look up actions for the current state
@@ -89,7 +86,7 @@ namespace SH3DS::Strategy
         {
             const auto &action = stateActions[static_cast<size_t>(actionIndex)];
 
-            if (action.waitMs > 0 && action.buttons.empty())
+            if (action.waitMs > 0 && action.buttons.empty() && !action.touch)
             {
                 if (timeInState < std::chrono::milliseconds(action.waitMs))
                 {
@@ -110,12 +107,11 @@ namespace SH3DS::Strategy
 
             if (!action.buttons.empty() || action.touch)
             {
-                auto now = std::chrono::steady_clock::now();
-                auto timeSinceLastAction = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastActionTime);
-
-                if (timeSinceLastAction >= std::chrono::milliseconds(action.waitAfterMs))
+                const auto now = std::chrono::steady_clock::now();
+                if (now >= nextActionTime)
                 {
-                    lastActionTime = now;
+                    // Hold, then pause: the game must see the release, or it reads two presses as one long press.
+                    nextActionTime = now + std::chrono::milliseconds(action.holdMs + action.waitAfterMs);
 
                     Input::InputCommand cmd = BuildInputCommand(action.buttons);
                     if (action.touch)
@@ -125,9 +121,18 @@ namespace SH3DS::Strategy
                         cmd.touch.y = static_cast<uint16_t>(action.touchY * Core::kBottomScreenHeight);
                     }
 
-                    if (!action.repeat)
+                    // Advance to next action; when past end, cycle back to the first repeat action
+                    ++actionIndex;
+                    if (static_cast<size_t>(actionIndex) >= stateActions.size())
                     {
-                        ++actionIndex;
+                        for (size_t i = 0; i < stateActions.size(); ++i)
+                        {
+                            if (stateActions[i].repeat)
+                            {
+                                actionIndex = static_cast<int>(i);
+                                break;
+                            }
+                        }
                     }
 
                     return {
@@ -145,24 +150,42 @@ namespace SH3DS::Strategy
 
     StrategyDecision SoftResetStrategy::OnStuck()
     {
-        ++stats.watchdogRecoveries;
-        ++consecutiveStuckCount;
-
-        LOG_WARN("Strategy: stuck recovery #{} (consecutive: {})", stats.watchdogRecoveries, consecutiveStuckCount);
-
-        if (consecutiveStuckCount > config.onStuck.maxRetries)
+        if (halted)
         {
-            LOG_ERROR("Too many consecutive stuck recoveries. Aborting.");
-            return { { .action = Core::HuntAction::Abort, .reason = "exceeded max stuck recoveries" }, {} };
+            return { { .action = Core::HuntAction::Wait, .reason = "halted, waiting for the user" }, {} };
+        }
+        if (IsShinyCheckPending())
+        {
+            return HaltUncertain("stuck on the check screen without a verdict");
+        }
+        // The FSM can lag behind the game, so this Pokemon may be on screen and unchecked.
+        if (std::ranges::find(config.onStuck.noResetStates, lastState) != config.onStuck.noResetStates.end())
+        {
+            return HaltUncertain("stuck in state '" + lastState + "' after the starter pick");
         }
 
-        // Force a soft reset
-        Input::InputCommand cmd = BuildInputCommand({ "L", "R", "START" });
+        // The counter restarts only after a completed encounter. A state change is not progress:
+        // each recovery changes the state.
+        if (consecutiveStuckCount >= config.onStuck.maxRetries)
+        {
+            halted = true;
+            return { { .action = Core::HuntAction::Abort,
+                         .reason = std::to_string(consecutiveStuckCount) + " recoveries without an encounter" },
+                {} };
+        }
+        ++consecutiveStuckCount;
+        ++stats.watchdogRecoveries;
+        LOG_WARN("Strategy: stuck recovery #{} (consecutive: {})", stats.watchdogRecoveries, consecutiveStuckCount);
+
+        constexpr auto kResetHold = std::chrono::milliseconds(500);
+        lastState.clear();
+        actionIndex = 0;
+        nextActionTime = std::chrono::steady_clock::now() + kResetHold;
         return {
             { .action = Core::HuntAction::SendInput,
                 .reason = "stuck recovery: forcing soft reset",
-                .delay = std::chrono::milliseconds(500) },
-            cmd,
+                .delay = kResetHold },
+            BuildInputCommand({ "L", "R", "SELECT", "START" }),
         };
     }
 
@@ -174,13 +197,14 @@ namespace SH3DS::Strategy
     void SoftResetStrategy::Reset()
     {
         stats = {};
-        stats.huntStarted = std::chrono::steady_clock::now();
         lastState.clear();
         actionIndex = 0;
-        lastActionTime = std::chrono::steady_clock::now();
-        waitingForShinyCheck = false;
+        nextActionTime = {};
         consecutiveStuckCount = 0;
         shinyCheckResolvedInState = false;
+        candidateVerdict = Core::ShinyVerdict::Uncertain;
+        candidateCount = 0;
+        halted = false;
     }
 
     std::string SoftResetStrategy::Describe() const
@@ -188,44 +212,30 @@ namespace SH3DS::Strategy
         return "SoftResetStrategy(" + config.huntId + ", target=" + config.targetPokemon + ")";
     }
 
+    bool SoftResetStrategy::IsShinyCheckPending() const
+    {
+        return !config.shinyCheckState.empty() && lastState == config.shinyCheckState && !shinyCheckResolvedInState;
+    }
+
+    StrategyDecision SoftResetStrategy::HaltUncertain(const std::string &reason)
+    {
+        ++stats.encounters;
+        ++stats.uncertainChecks;
+        halted = true;
+        return { { .action = Core::HuntAction::AlertUncertain, .reason = reason }, {} };
+    }
+
     Input::InputCommand SoftResetStrategy::BuildInputCommand(const std::vector<std::string> &buttons) const
     {
         Input::InputCommand cmd;
         for (const auto &btn : buttons)
         {
-            cmd.buttonsPressed |= ButtonNameToBit(btn);
+            // The config loader rejects unknown names.
+            if (const auto button = Input::ParseButtonName(btn))
+            {
+                cmd.buttonsPressed |= static_cast<uint32_t>(*button);
+            }
         }
         return cmd;
-    }
-
-    uint32_t SoftResetStrategy::ButtonNameToBit(const std::string &name) const
-    {
-        if (name == "A")
-            return static_cast<uint32_t>(Input::Button::A);
-        if (name == "B")
-            return static_cast<uint32_t>(Input::Button::B);
-        if (name == "SELECT")
-            return static_cast<uint32_t>(Input::Button::Select);
-        if (name == "START")
-            return static_cast<uint32_t>(Input::Button::Start);
-        if (name == "D_RIGHT")
-            return static_cast<uint32_t>(Input::Button::DRight);
-        if (name == "D_LEFT")
-            return static_cast<uint32_t>(Input::Button::DLeft);
-        if (name == "D_UP")
-            return static_cast<uint32_t>(Input::Button::DUp);
-        if (name == "D_DOWN")
-            return static_cast<uint32_t>(Input::Button::DDown);
-        if (name == "R")
-            return static_cast<uint32_t>(Input::Button::R);
-        if (name == "L")
-            return static_cast<uint32_t>(Input::Button::L);
-        if (name == "X")
-            return static_cast<uint32_t>(Input::Button::X);
-        if (name == "Y")
-            return static_cast<uint32_t>(Input::Button::Y);
-
-        LOG_WARN("Unknown button name: {}", name);
-        return 0;
     }
 } // namespace SH3DS::Strategy

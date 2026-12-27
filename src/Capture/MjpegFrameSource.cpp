@@ -11,7 +11,8 @@ namespace SH3DS::Capture
         : uri(std::move(config.uri)),
           reconnectDelayMs(config.reconnectDelayMs),
           maxReconnectAttempts(config.maxReconnectAttempts),
-          grabTimeoutMs(config.grabTimeoutMs)
+          grabTimeoutMs(config.grabTimeoutMs),
+          rotationDegrees(config.rotationDegrees)
     {
     }
 
@@ -24,10 +25,7 @@ namespace SH3DS::Capture
         currentReconnectAttempts = 0;
         frameCounter = 0;
 
-        capture.set(cv::CAP_PROP_OPEN_TIMEOUT_MSEC, static_cast<double>(grabTimeoutMs));
-        capture.set(cv::CAP_PROP_READ_TIMEOUT_MSEC, static_cast<double>(grabTimeoutMs));
-
-        if (!capture.open(uri))
+        if (!OpenCapture())
         {
             LOG_ERROR("MjpegFrameSource: Failed to open URI: {}", uri);
             isOpen = false;
@@ -78,6 +76,16 @@ namespace SH3DS::Capture
             }
         }
 
+        if (rotationDegrees != 0)
+        {
+            const int code = rotationDegrees == 90    ? cv::ROTATE_90_CLOCKWISE
+                             : rotationDegrees == 180 ? cv::ROTATE_180
+                                                      : cv::ROTATE_90_COUNTERCLOCKWISE;
+            cv::Mat rotated;
+            cv::rotate(image, rotated, code);
+            image = rotated;
+        }
+
         Core::Frame frame;
         frame.image = image;
         frame.metadata.sequenceNumber = frameCounter;
@@ -98,6 +106,19 @@ namespace SH3DS::Capture
     std::string MjpegFrameSource::Describe() const
     {
         return "MjpegFrameSource(" + uri + ")";
+    }
+
+    std::unique_ptr<FrameSource> MjpegFrameSource::CreateMjpegFrameSource(const Core::CameraConfig &config)
+    {
+        return std::make_unique<MjpegFrameSource>(config);
+    }
+
+    bool MjpegFrameSource::OpenCapture()
+    {
+        // The timeouts must be open() parameters: VideoCapture::set() has no effect before open().
+        return capture.open(uri,
+            cv::CAP_FFMPEG,
+            { cv::CAP_PROP_OPEN_TIMEOUT_MSEC, grabTimeoutMs, cv::CAP_PROP_READ_TIMEOUT_MSEC, grabTimeoutMs });
     }
 
     bool MjpegFrameSource::TryReconnect(std::unique_lock<std::mutex> &lock)
@@ -124,10 +145,7 @@ namespace SH3DS::Capture
                 }
             }
 
-            capture.set(cv::CAP_PROP_OPEN_TIMEOUT_MSEC, static_cast<double>(grabTimeoutMs));
-            capture.set(cv::CAP_PROP_READ_TIMEOUT_MSEC, static_cast<double>(grabTimeoutMs));
-
-            if (capture.open(uri))
+            if (OpenCapture())
             {
                 LOG_INFO("MjpegFrameSource: reconnected to {} on attempt {}", uri, attempt);
                 currentReconnectAttempts = 0;
@@ -139,11 +157,6 @@ namespace SH3DS::Capture
         isOpen = false;
         permanentlyFailed = true;
         return false;
-    }
-
-    std::unique_ptr<FrameSource> MjpegFrameSource::CreateMjpegFrameSource(const Core::CameraConfig &config)
-    {
-        return std::make_unique<MjpegFrameSource>(config);
     }
 
 } // namespace SH3DS::Capture

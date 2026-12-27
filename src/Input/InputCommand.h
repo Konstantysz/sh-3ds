@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 namespace SH3DS::Input
 {
@@ -22,6 +25,35 @@ namespace SH3DS::Input
         X = 0x0400,
         Y = 0x0800,
     };
+
+    /**
+     * @brief Converts a button name from a config file.
+     * @param name Name, for example "A" or "D_LEFT".
+     * @return The button, or nothing if the name is unknown.
+     */
+    inline std::optional<Button> ParseButtonName(std::string_view name)
+    {
+        constexpr std::pair<std::string_view, Button> kNames[] = { { "A", Button::A },
+            { "B", Button::B },
+            { "SELECT", Button::Select },
+            { "START", Button::Start },
+            { "D_RIGHT", Button::DRight },
+            { "D_LEFT", Button::DLeft },
+            { "D_UP", Button::DUp },
+            { "D_DOWN", Button::DDown },
+            { "R", Button::R },
+            { "L", Button::L },
+            { "X", Button::X },
+            { "Y", Button::Y } };
+        for (const auto &[buttonName, button] : kNames)
+        {
+            if (buttonName == name)
+            {
+                return button;
+            }
+        }
+        return std::nullopt;
+    }
 
     /**
      * @brief 3DS interface buttons (HOME, POWER).
@@ -47,8 +79,8 @@ namespace SH3DS::Input
      */
     struct TouchPoint
     {
-        uint16_t x = 0;        ///< X-axis value (0 to 240)
-        uint16_t y = 0;        ///< Y-axis value (0 to 400)
+        uint16_t x = 0;        ///< Bottom-screen X in pixels (0 to 320)
+        uint16_t y = 0;        ///< Bottom-screen Y in pixels (0 to 240)
         bool touching = false; ///< Whether the screen is being touched
     };
 

@@ -2,18 +2,12 @@
 #include "Kappa/Logger.h"
 
 #include <CLI/CLI.hpp>
-#include <spdlog/spdlog.h>
 
 int main(int argc, char *argv[])
 {
     Kappa::Logger::SetLoggerName("SH-3DS");
 
-#ifndef NDEBUG
-    Kappa::Logger::Get().SetLevel(spdlog::level::debug);
-    LOG_DEBUG("Log level set to Debug for debug build");
-#endif
-
-    CLI::App app{ "SH-3DS: Shiny Hunting Debug GUI" };
+    CLI::App app{ "SH-3DS: Shiny Hunting Bot" };
 
     std::string hardwareConfigPath = "config/hardware.yaml";
     std::string huntConfigPath = "config/hunts/xy_starter_sr_fennekin.yaml";

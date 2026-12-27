@@ -62,16 +62,29 @@ namespace SH3DS::Capture
     class ScreenDetector
     {
     public:
-        /** @brief Constructs a ScreenDetector with the given configuration. */
+        /**
+         * @brief Constructs a ScreenDetector with the given configuration.
+         * @param config Algorithm settings.
+         */
         explicit ScreenDetector(ScreenDetectorConfig config = {});
 
-        /** @brief Detect screens in a single frame without temporal smoothing. */
+        /**
+         * @brief Detect screens in a single frame without temporal smoothing.
+         * @param cameraFrame Raw camera image.
+         */
         ScreenDetectionResult DetectOnce(const cv::Mat &cameraFrame) const;
 
-        /** @brief Detect screens with temporal EMA smoothing. Locks after calibration. */
+        /**
+         * @brief Detect screens with temporal EMA smoothing. Locks after calibration.
+         * @param cameraFrame Raw camera image.
+         */
         ScreenDetectionResult Detect(const cv::Mat &cameraFrame);
 
-        /** @brief Detect screens and apply corners to the given preprocessor. */
+        /**
+         * @brief Detect screens and apply corners to the given preprocessor.
+         * @param preprocessor Receives the corners.
+         * @param cameraFrame Raw camera image.
+         */
         void ApplyTo(FramePreprocessor &preprocessor, const cv::Mat &cameraFrame);
 
         /** @brief Whether calibration is complete (corners locked). */
@@ -80,35 +93,66 @@ namespace SH3DS::Capture
         /** @brief Reset calibration and smoothing state. Forces re-detection. */
         void Reset();
 
-        /** @brief Factory method following project conventions. */
+        /**
+         * @brief Factory method following project conventions.
+         * @param config Algorithm settings.
+         */
         static std::unique_ptr<ScreenDetector> CreateScreenDetector(ScreenDetectorConfig config = {});
 
     private:
-        /** @brief Find bright quadrilateral contours in the frame. */
+        /**
+         * @brief Find bright quadrilateral contours in the frame.
+         * @param cameraFrame Raw camera image.
+         */
         std::vector<DetectedScreen> FindCandidates(const cv::Mat &cameraFrame) const;
 
-        /** @brief Classify candidates into top/bottom by vertical position and confidence. */
+        /**
+         * @brief Classify candidates into top/bottom by vertical position and confidence.
+         * @param candidates Screens found in one frame.
+         */
         ScreenDetectionResult ClassifyCandidates(std::vector<DetectedScreen> candidates) const;
 
-        /** @brief Apply EMA smoothing to detected corners. */
+        /**
+         * @brief Apply EMA smoothing to detected corners.
+         * @param result Detection to smooth in place.
+         */
         void SmoothCorners(ScreenDetectionResult &result);
 
-        /** @brief Smooth a single screen's corners via EMA. */
+        /**
+         * @brief Smooth a single screen's corners via EMA.
+         * @param screen Detection to smooth in place.
+         * @param smoothed EMA state of the corners.
+         * @param framesSinceDetection Frames without this screen.
+         * @param alpha Weight of the new corners.
+         */
         void SmoothSingleScreen(std::optional<DetectedScreen> &screen,
             std::optional<std::array<cv::Point2f, 4>> &smoothed,
             int &framesSinceDetection,
             double alpha);
 
-        /** @brief Order contour points as TL, TR, BR, BL. */
+        /**
+         * @brief Order contour points as TL, TR, BR, BL.
+         * @param contour Quadrilateral contour.
+         */
         static std::array<cv::Point2f, 4> OrderCorners(const std::vector<cv::Point> &contour);
 
-        /** @brief Validate that ordered corners form a sensible quadrilateral. */
+        /**
+         * @brief Validate that ordered corners form a sensible quadrilateral.
+         * @param corners Corners in the order TL, TR, BR, BL.
+         */
         static bool ValidateCornerOrder(const std::array<cv::Point2f, 4> &corners);
 
-        /** @brief Compute aspect ratio from ordered corners. */
+        /**
+         * @brief Compute aspect ratio from ordered corners.
+         * @param corners Corners in the order TL, TR, BR, BL.
+         */
         [[nodiscard]] static double ComputeAspectRatio(const std::array<cv::Point2f, 4> &corners);
 
-        /** @brief Compute detection confidence from shape quality and aspect ratio match. */
+        /**
+         * @brief Compute detection confidence from shape quality and aspect ratio match.
+         * @param corners Corners in the order TL, TR, BR, BL.
+         * @param aspectRatio Measured width/height ratio.
+         */
         [[nodiscard]] double ComputeConfidence(const std::array<cv::Point2f, 4> &corners, double aspectRatio) const;
 
         ScreenDetectorConfig config; ///< Algorithm configuration

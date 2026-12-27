@@ -101,8 +101,9 @@ TEST(Button, BitValues)
 TEST(Button, SoftResetCombo)
 {
     uint32_t softReset = static_cast<uint32_t>(SH3DS::Input::Button::L) | static_cast<uint32_t>(SH3DS::Input::Button::R)
+                         | static_cast<uint32_t>(SH3DS::Input::Button::Select)
                          | static_cast<uint32_t>(SH3DS::Input::Button::Start);
-    EXPECT_EQ(softReset, 0x0308u);
+    EXPECT_EQ(softReset, 0x030Cu);
 }
 
 TEST(InputCommand, DefaultHasNoButtonsPressed)
@@ -132,8 +133,8 @@ TEST(HuntStatistics, DefaultZeroed)
     SH3DS::Core::HuntStatistics stats;
     EXPECT_EQ(stats.encounters, 0u);
     EXPECT_EQ(stats.shiniesFound, 0u);
-    EXPECT_DOUBLE_EQ(stats.avgCycleSeconds, 0.0);
-    EXPECT_EQ(stats.errors, 0u);
+    EXPECT_EQ(stats.uncertainChecks, 0u);
+    EXPECT_DOUBLE_EQ(stats.huntSeconds, 0.0);
     EXPECT_EQ(stats.watchdogRecoveries, 0u);
 }
 

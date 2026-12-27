@@ -12,25 +12,15 @@
 namespace SH3DS::App
 {
     DebugLayer::DebugLayer(GLFWwindow *window,
-        std::unique_ptr<Capture::FrameSource> source,
+        std::shared_ptr<Capture::FrameSource> source,
         std::shared_ptr<Capture::FrameSeeker> seeker,
-        std::unique_ptr<Capture::ScreenDetector> screenDetector,
-        std::unique_ptr<Capture::FramePreprocessor> preprocessor,
-        std::unique_ptr<FSM::GameStateFSM> fsm,
-        std::unique_ptr<Vision::ShinyDetector> detector,
-        std::string shinyRoi,
-        std::string shinyCheckState,
+        std::unique_ptr<Pipeline::Orchestrator> orchestrator,
         size_t totalFrames,
         float targetFps,
         std::string recordPath)
         : source(std::move(source)),
           seeker(seeker),
-          screenDetector(std::move(screenDetector)),
-          preprocessor(std::move(preprocessor)),
-          fsm(std::move(fsm)),
-          detector(std::move(detector)),
-          shinyRoi(std::move(shinyRoi)),
-          shinyCheckState(std::move(shinyCheckState)),
+          orchestrator(std::move(orchestrator)),
           playback(totalFrames, targetFps),
           isLiveSource(seeker == nullptr),
           recordPath(std::move(recordPath))
@@ -54,7 +44,6 @@ namespace SH3DS::App
 
         if (isLiveSource)
         {
-            this->source->Open();
             lastFpsTime = std::chrono::steady_clock::now();
             StartCaptureThread();
             LOG_INFO("DebugLayer initialized (LIVE mode, {:.1f} FPS target)", static_cast<double>(targetFps));
@@ -68,14 +57,14 @@ namespace SH3DS::App
 
     DebugLayer::~DebugLayer()
     {
-        // Stop capture thread first — ProcessFrame must not run after we release resources
-        if (captureRunning)
+        // Release the 3DS buttons before anything that can block or fail
+        orchestrator.reset();
+
+        // The capture thread can end on its own after a lost camera, so always join it
+        captureRunning = false;
+        if (captureThread.joinable())
         {
-            captureRunning = false;
-            if (captureThread.joinable())
-            {
-                captureThread.join();
-            }
+            captureThread.join();
         }
 
         if (isRecording)
@@ -104,6 +93,8 @@ namespace SH3DS::App
 
     void DebugLayer::OnUpdate(float deltaTime)
     {
+        orchestrator->Poll();
+
         if (isLiveSource)
         {
             std::optional<Core::Frame> frame;
@@ -188,9 +179,8 @@ namespace SH3DS::App
 
     void DebugLayer::ProcessFrame(const Core::Frame &frame)
     {
-        currentRawFrame = frame.image; // shallow refcounted copy — O(1), data lifetime managed by refcount
-        rawWidth = currentRawFrame.cols;
-        rawHeight = currentRawFrame.rows;
+        rawWidth = frame.image.cols;
+        rawHeight = frame.image.rows;
 
         // Lazy-init recorder on first live frame
         if (!recordPath.empty() && isLiveSource && !isRecording)
@@ -213,74 +203,26 @@ namespace SH3DS::App
 
         if (isRecording)
         {
-            videoWriter.write(currentRawFrame);
+            videoWriter.write(frame.image);
         }
 
-        TextureUploader::Upload(currentRawFrame, rawFrameTexture);
+        TextureUploader::Upload(frame.image, rawFrameTexture);
 
-        if (screenDetector)
+        view = orchestrator->ProcessFrame(frame);
+
+        if (!view.warpedTop.empty())
         {
-            screenDetector->ApplyTo(*preprocessor, frame.image);
+            topWidth = view.warpedTop.cols;
+            topHeight = view.warpedTop.rows;
+            TextureUploader::Upload(view.warpedTop, topScreenTexture);
         }
-
-        auto dualScreenResult = preprocessor->ProcessDualScreen(frame.image);
-        if (!dualScreenResult)
+        if (!view.warpedBottom.empty())
         {
-            return;
-        }
-
-        // Apply color correction to the full warped top image before ROI extraction so that
-        // Gray World WB has the complete scene to compute balanced gains. Bottom screen is
-        // LCD-rendered UI — WB correction is not applied.
-        if (!dualScreenResult->warpedTop.empty())
-        {
-            dualScreenResult->warpedTop = Vision::ImproveFrameColors(dualScreenResult->warpedTop);
-            preprocessor->ReextractRois(*dualScreenResult);
-        }
-        if (applyColorImprovementToDisplay && !dualScreenResult->warpedBottom.empty())
-        {
-            dualScreenResult->warpedBottom = Vision::ImproveFrameColors(dualScreenResult->warpedBottom);
-        }
-
-        if (!dualScreenResult->warpedTop.empty())
-        {
-            currentTopScreen = dualScreenResult->warpedTop;
-            topWidth = currentTopScreen.cols;
-            topHeight = currentTopScreen.rows;
-            TextureUploader::Upload(currentTopScreen, topScreenTexture);
-        }
-
-        if (!dualScreenResult->warpedBottom.empty())
-        {
-            currentBottomScreen = dualScreenResult->warpedBottom;
-            bottomWidth = currentBottomScreen.cols;
-            bottomHeight = currentBottomScreen.rows;
-            TextureUploader::Upload(currentBottomScreen, bottomScreenTexture);
-        }
-
-        if (!dualScreenResult->topRois.empty() || !dualScreenResult->bottomRois.empty())
-        {
-            fsm->Update(dualScreenResult->topRois, dualScreenResult->bottomRois);
-
-            const std::string newState = fsm->GetCurrentState();
-            if (newState != currentStateName)
-            {
-                currentShinyResult = std::nullopt; // clear stale result on state change
-                currentStateName = newState;
-            }
-
-            auto ms = fsm->GetTimeInCurrentState();
-            timeInState = static_cast<float>(ms.count()) / 1000.0f;
-        }
-
-        if (detector && !dualScreenResult->topRois.empty() && !shinyRoi.empty()
-            && (shinyCheckState.empty() || currentStateName == shinyCheckState))
-        {
-            auto it = dualScreenResult->topRois.find(shinyRoi);
-            if (it != dualScreenResult->topRois.end() && !it->second.empty())
-            {
-                currentShinyResult = detector->Detect(it->second);
-            }
+            bottomWidth = view.warpedBottom.cols;
+            bottomHeight = view.warpedBottom.rows;
+            TextureUploader::Upload(
+                applyColorImprovementToDisplay ? Vision::ImproveFrameColors(view.warpedBottom) : view.warpedBottom,
+                bottomScreenTexture);
         }
     }
 
@@ -384,12 +326,19 @@ namespace SH3DS::App
 
         ImGui::Separator();
 
-        ImGui::Text("FSM State: %s", currentStateName.c_str());
-        ImGui::Text("Time in State: %.1f s", static_cast<double>(timeInState));
+        if (ImGui::Button("Detect screens again"))
+        {
+            orchestrator->RecalibrateScreens();
+        }
 
         ImGui::Separator();
 
-        if (currentShinyResult)
+        ImGui::Text("FSM State: %s", view.state.c_str());
+        ImGui::Text("Time in State: %.1f s", static_cast<double>(view.timeInState.count()) / 1000.0);
+
+        ImGui::Separator();
+
+        if (const auto &currentShinyResult = view.shinyResult)
         {
             const char *verdictStr = "Unknown";
             ImVec4 color(1.0f, 1.0f, 1.0f, 1.0f);
@@ -424,7 +373,100 @@ namespace SH3DS::App
             ImGui::TextDisabled("No detection result");
         }
 
+        ImGui::Separator();
+
+        RenderAutomationControls();
+
         ImGui::End();
+    }
+
+    void DebugLayer::RenderAutomationControls()
+    {
+        if (!orchestrator->StopReason().empty())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.84f, 0.0f, 1.0f));
+            ImGui::TextWrapped("%s", orchestrator->StopReason().c_str());
+            ImGui::PopStyleColor();
+        }
+        if (orchestrator->IsAlarmActive() && ImGui::Button("Silence alarm"))
+        {
+            orchestrator->SilenceAlarm();
+        }
+
+        if (!orchestrator->CanAutomate())
+        {
+            ImGui::BeginDisabled();
+            ImGui::Button("Automation");
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            {
+                ImGui::SetTooltip("Automation requires live mode");
+            }
+        }
+        else if (orchestrator->IsAutomationRunning())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.2f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.3f, 0.3f, 1.0f));
+            if (ImGui::Button("[] Stop"))
+            {
+                orchestrator->StopAutomation();
+            }
+            ImGui::PopStyleColor(2);
+        }
+        else
+        {
+            // After an automatic stop, a Pokemon that needs the user can be on the screen. Ask before it is lost.
+            const bool needsConfirmation = !orchestrator->StopReason().empty();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.7f, 0.2f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.8f, 0.3f, 1.0f));
+            if (ImGui::Button(">> Start"))
+            {
+                if (needsConfirmation)
+                {
+                    ImGui::OpenPopup("Continue the hunt?");
+                }
+                else
+                {
+                    orchestrator->StartAutomation();
+                }
+            }
+            ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Go to the title screen or the CONTINUE screen first");
+            }
+
+            if (ImGui::BeginPopupModal("Continue the hunt?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            {
+                ImGui::TextUnformatted("The bot resets the game. The Pokemon on the screen is lost.");
+                if (ImGui::Button("Reset and continue"))
+                {
+                    orchestrator->StartAutomation();
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel"))
+                {
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndPopup();
+            }
+        }
+
+        const auto stats = orchestrator->Stats();
+        const auto seconds = static_cast<unsigned long long>(stats.huntSeconds);
+        ImGui::Separator();
+        ImGui::Text("Encounters: %llu", static_cast<unsigned long long>(stats.encounters));
+        ImGui::Text("Shinies: %llu", static_cast<unsigned long long>(stats.shiniesFound));
+        ImGui::Text("Hunt time: %llu:%02llu:%02llu", seconds / 3600, (seconds / 60) % 60, seconds % 60);
+        if (stats.encounters > 0 && stats.huntSeconds > 0.0)
+        {
+            const double secondsPerEncounter = stats.huntSeconds / static_cast<double>(stats.encounters);
+            ImGui::Text(
+                "Average: %.0f s per encounter, %.1f per hour", secondsPerEncounter, 3600.0 / secondsPerEncounter);
+        }
+        ImGui::Text("Uncertain checks: %llu", static_cast<unsigned long long>(stats.uncertainChecks));
+        ImGui::Text("Forced resets: %llu", static_cast<unsigned long long>(stats.watchdogRecoveries));
     }
 
     void DebugLayer::RenderPlaybackControls()

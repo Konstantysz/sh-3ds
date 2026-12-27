@@ -52,8 +52,10 @@ TEST(InputEncoding, AllButtonsPressed)
     EXPECT_EQ(SH3DS::Input::ReadLe32(buf.data() + 0), 0x00000000u);
 }
 
-TEST(InputEncoding, TouchCoordinates)
+TEST(InputEncoding, TouchCoordinatesUseLumaFormat)
 {
+    // Reference: TuxSH/InputRedirectionClient-Qt sendFrame():
+    //   touch = (1 << 24) | (y12 << 12) | x12, with each axis scaled from pixels to 0..0xFFF.
     SH3DS::Input::InputCommand cmd;
     cmd.touch.touching = true;
     cmd.touch.x = 160;
@@ -61,9 +63,20 @@ TEST(InputEncoding, TouchCoordinates)
     std::array<uint8_t, 20> buf = {};
     SH3DS::Input::EncodeLuma3DSPacket(cmd, buf.data());
 
-    uint32_t touch = SH3DS::Input::ReadLe32(buf.data() + 4);
-    EXPECT_EQ(touch & 0xFFFF, 160u);
-    EXPECT_EQ((touch >> 16) & 0xFFFF, 120u);
+    const uint32_t touch = SH3DS::Input::ReadLe32(buf.data() + 4);
+    EXPECT_EQ(touch, (1u << 24) | (0x7FFu << 12) | 0x7FFu);
+}
+
+TEST(InputEncoding, TouchCoordinatesAreClampedToScreen)
+{
+    SH3DS::Input::InputCommand cmd;
+    cmd.touch.touching = true;
+    cmd.touch.x = 5000;
+    cmd.touch.y = 5000;
+    std::array<uint8_t, 20> buf = {};
+    SH3DS::Input::EncodeLuma3DSPacket(cmd, buf.data());
+
+    EXPECT_EQ(SH3DS::Input::ReadLe32(buf.data() + 4), (1u << 24) | (0xFFFu << 12) | 0xFFFu);
 }
 
 TEST(InputEncoding, NotTouchingSentinel)

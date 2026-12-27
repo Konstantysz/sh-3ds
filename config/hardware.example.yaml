@@ -1,0 +1,41 @@
+# Copy this file to hardware.yaml and write your addresses there. Git ignores hardware.yaml.
+camera:
+  # Live mode (IP Webcam app on Android):
+  #   type: "mjpeg"
+  #   uri: "http://192.168.1.x:8080/video"
+  #   reconnect_delay_ms: 2000
+  #   max_reconnect_attempts: 10
+  #   grab_timeout_ms: 5000
+  #   rotation_degrees: 0   # 0 / 90 / 180 / 270 clockwise. Both 3DS screens must be upright after rotation.
+  # Lock exposure and white balance in the app: the shiny detector compares colors.
+  type: "mjpeg"
+  uri: "http://192.168.1.10:8080/video"  # Your camera
+  reconnect_delay_ms: 2000
+  max_reconnect_attempts: 5
+  grab_timeout_ms: 5000
+  rotation_degrees: 0
+
+console:
+  type: "luma3ds"
+  ip: "192.168.1.20"          # Your 3DS
+  port: 4950
+  keepalive_interval_ms: 50   # Repeats the last command, because UDP can lose packets
+
+screen_calibration:
+  # Corners are auto-detected by ScreenDetector — no manual calibration needed
+  target_width: 400
+  target_height: 240
+
+# Bottom screen target dimensions (corners auto-detected)
+# bottom_screen_calibration:
+#   target_width: 320
+#   target_height: 240
+
+orchestrator:
+  target_fps: 12.0            # Replay and recording speed
+  camera_stall_timeout_s: 60  # Stop and call the user after this time without a camera frame
+  dry_run: false           # true = watch only, send no input and save no statistics
+  log_level: "info"
+  log_file: "./logs/sh3ds.log"
+  log_rotation_mb: 50
+  log_max_files: 5

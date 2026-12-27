@@ -26,7 +26,11 @@
             "name": "single-config-base",
             "hidden": true,
             "inherits": "native-base",
-            "generator": "Ninja"
+            "generator": "Ninja",
+            "cacheVariables": {
+                "CMAKE_CXX_COMPILER": "clang++",
+                "CMAKE_C_COMPILER": "clang"
+            }
         },
         {
             "name": "multi-config-base",
@@ -137,6 +141,30 @@
             "configuration": "Debug",
             "output": {
                 "outputOnFailure": true
+            }
+        },
+        {
+            "name": "ninja-debug-unit",
+            "configurePreset": "ninja-debug",
+            "output": {
+                "outputOnFailure": true
+            },
+            "filter": {
+                "include": {
+                    "label": "unit"
+                }
+            }
+        },
+        {
+            "name": "ninja-debug-integration",
+            "configurePreset": "ninja-debug",
+            "output": {
+                "outputOnFailure": true
+            },
+            "filter": {
+                "include": {
+                    "label": "integration"
+                }
             }
         }
     ]

@@ -115,3 +115,10 @@ TEST(HuntProfiles, CreateXYStarterSRThrowsForMissingResettingState)
             << "Error message should name the missing state; got: " << e.what();
     }
 }
+
+TEST(HuntProfiles, CreateXYStarterSRThrowsForUnknownState)
+{
+    auto params = MakeCompleteParams();
+    params.stateParams["sumary"] = params.stateParams.at("load_game");
+    EXPECT_THROW(SH3DS::FSM::HuntProfiles::CreateXYStarterSR(params), std::runtime_error);
+}

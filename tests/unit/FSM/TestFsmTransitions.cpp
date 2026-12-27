@@ -83,7 +83,6 @@ namespace
             .id = "bright_screen",
             .transitionsTo = { "dark_screen" },
             .maxDurationS = 10,
-            .shinyCheck = true,
             .detectionParameters = MakeTopDetection(
                 "full_screen", "color_histogram", cv::Scalar(0, 0, 200), cv::Scalar(180, 50, 255), 0.8, 1.0, 0.5, {}),
         });
@@ -266,6 +265,22 @@ TEST(CXXStateTreeFSM, ResetGoesBackToInitialState)
     fsm->Reset();
     EXPECT_EQ(fsm->GetCurrentState(), "unknown");
     EXPECT_TRUE(fsm->GetTransitionHistory().empty());
+}
+
+TEST(CXXStateTreeFSM, ResetToContinuesFromTheGivenState)
+{
+    auto fsm = CreateTestFSM();
+    fsm->ResetTo("dark_screen");
+    EXPECT_EQ(fsm->GetCurrentState(), "dark_screen");
+    EXPECT_EQ(fsm->GetInitialState(), "unknown");
+
+    // The transition graph must follow, or the next legal transition is rejected.
+    auto brightRoi = CreateBrightROI();
+    fsm->Update(brightRoi, {});
+    fsm->Update(brightRoi, {});
+    EXPECT_EQ(fsm->GetCurrentState(), "bright_screen");
+
+    EXPECT_THROW(fsm->ResetTo("no_such_state"), std::invalid_argument);
 }
 
 TEST(CXXStateTreeFSM, HistoryRecordsTransitions)

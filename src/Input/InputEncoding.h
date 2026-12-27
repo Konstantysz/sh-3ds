@@ -1,7 +1,9 @@
 #pragma once
 
+#include "Core/Constants.h"
 #include "InputCommand.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace SH3DS::Input
@@ -44,8 +46,12 @@ namespace SH3DS::Input
 
         if (cmd.touch.touching)
         {
-            uint32_t touch = (static_cast<uint32_t>(cmd.touch.y) << 16) | static_cast<uint32_t>(cmd.touch.x);
-            WriteLe32(buf + 4, touch);
+            // Luma3DS copies this word into the HID touch register: bit 24 = touching, 12 bits per axis.
+            const uint32_t x = std::min<uint32_t>(cmd.touch.x, Core::kBottomScreenWidth) * 0xFFFu
+                               / static_cast<uint32_t>(Core::kBottomScreenWidth);
+            const uint32_t y = std::min<uint32_t>(cmd.touch.y, Core::kBottomScreenHeight) * 0xFFFu
+                               / static_cast<uint32_t>(Core::kBottomScreenHeight);
+            WriteLe32(buf + 4, (1u << 24) | (y << 12) | x);
         }
         else
         {

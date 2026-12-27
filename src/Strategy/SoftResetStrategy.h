@@ -10,7 +10,10 @@
 namespace SH3DS::Strategy
 {
     /**
-     * @brief Soft-reset hunt strategy. Drives the L+R+START reset cycle.
+     * @brief Soft-reset hunt strategy. Drives the L+R+SELECT+START reset cycle.
+     *
+     * Safety rule: the strategy resets a checked Pokemon only after shinyCheckFrames consecutive
+     * NotShiny verdicts. In every other case it stops and calls the user.
      */
     class SoftResetStrategy : public HuntStrategy
     {
@@ -23,6 +26,9 @@ namespace SH3DS::Strategy
 
         /**
          * @brief Evaluate the current game state and decide what to do next.
+         * @param currentState Current FSM state identifier.
+         * @param timeInState How long the FSM has been in this state.
+         * @param shinyResult Shiny detection result, if available.
          */
         StrategyDecision Tick(const Core::GameState &currentState,
             std::chrono::milliseconds timeInState,
@@ -49,23 +55,30 @@ namespace SH3DS::Strategy
         std::string Describe() const override;
 
     private:
+        /** @brief True while the check screen shows a Pokemon that has no confirmed verdict. */
+        bool IsShinyCheckPending() const;
+
+        /**
+         * @brief Counts an uncertain encounter and stops all input until Reset().
+         * @param reason Why the user must check the Pokemon.
+         */
+        StrategyDecision HaltUncertain(const std::string &reason);
+
         /**
          * @brief Builds an InputCommand from a list of button names.
+         * @param buttons Button names to press together.
          */
         Input::InputCommand BuildInputCommand(const std::vector<std::string> &buttons) const;
 
-        /**
-         * @brief Maps a button name string to its bitmask value.
-         */
-        uint32_t ButtonNameToBit(const std::string &name) const;
-
         Core::HuntConfig config;                              ///< Hunt configuration
-        Core::HuntStatistics stats;                           ///< Accumulated statistics
+        Core::HuntStatistics stats;                           ///< Statistics since the last Reset()
         Core::GameState lastState;                            ///< Last observed game state
         int actionIndex = 0;                                  ///< Current action index within state
-        std::chrono::steady_clock::time_point lastActionTime; ///< Timestamp of last action
-        bool waitingForShinyCheck = false;                    ///< Whether waiting for shiny check
-        int consecutiveStuckCount = 0;                        ///< Consecutive stuck recovery count
+        std::chrono::steady_clock::time_point nextActionTime; ///< Earliest time for the next input
+        int consecutiveStuckCount = 0;                        ///< Recoveries since the last completed encounter
         bool shinyCheckResolvedInState = false;               ///< Whether shiny check was already resolved in state
+        Core::ShinyVerdict candidateVerdict = Core::ShinyVerdict::Uncertain; ///< Verdict of the last checked frame
+        int candidateCount = 0;                                              ///< Consecutive frames with that verdict
+        bool halted = false; ///< True after an alert or abort; no input until Reset()
     };
 } // namespace SH3DS::Strategy
