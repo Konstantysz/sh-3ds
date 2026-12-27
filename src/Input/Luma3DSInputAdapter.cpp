@@ -20,11 +20,6 @@
 namespace SH3DS::Input
 {
 
-    std::unique_ptr<InputAdapter> Luma3DSInputAdapter::CreateLuma3DSInputAdapter(const Core::ConsoleConfig &config)
-    {
-        return std::unique_ptr<InputAdapter>(new Luma3DSInputAdapter(config));
-    }
-
     Luma3DSInputAdapter::Luma3DSInputAdapter(Core::ConsoleConfig configArg) : config(std::move(configArg))
     {
 #ifdef _WIN32
@@ -65,6 +60,11 @@ namespace SH3DS::Input
             udpSocket = -1;
         }
 #endif
+    }
+
+    std::unique_ptr<InputAdapter> Luma3DSInputAdapter::CreateLuma3DSInputAdapter(const Core::ConsoleConfig &config)
+    {
+        return std::make_unique<Luma3DSInputAdapter>(config);
     }
 
     bool Luma3DSInputAdapter::Connect(const std::string &address, uint16_t port)
@@ -148,6 +148,25 @@ namespace SH3DS::Input
         return SendLocked(cmd);
     }
 
+    bool Luma3DSInputAdapter::ReleaseAll()
+    {
+        return Send(InputCommand{});
+    }
+
+    bool Luma3DSInputAdapter::IsConnected() const
+    {
+        std::lock_guard lock(sendMutex);
+        return connected;
+    }
+
+    std::string Luma3DSInputAdapter::Describe() const
+    {
+        std::lock_guard lock(sendMutex);
+        if (connected)
+            return std::format("Luma3DSInputAdapter({}:{})", connectedAddress, connectedPort);
+        return "Luma3DSInputAdapter(disconnected)";
+    }
+
     bool Luma3DSInputAdapter::SendLocked(const InputCommand &cmd)
     {
         std::array<uint8_t, kLuma3DSPacketSize> buf{};
@@ -166,25 +185,6 @@ namespace SH3DS::Input
         }
         lastSendFailed = !ok;
         return ok;
-    }
-
-    bool Luma3DSInputAdapter::ReleaseAll()
-    {
-        return Send(InputCommand{});
-    }
-
-    bool Luma3DSInputAdapter::IsConnected() const
-    {
-        std::lock_guard lock(sendMutex);
-        return connected;
-    }
-
-    std::string Luma3DSInputAdapter::Describe() const
-    {
-        std::lock_guard lock(sendMutex);
-        if (connected)
-            return std::format("Luma3DSInputAdapter({}:{})", connectedAddress, connectedPort);
-        return "Luma3DSInputAdapter(disconnected)";
     }
 
     void Luma3DSInputAdapter::KeepaliveLoop(std::stop_token stopToken)

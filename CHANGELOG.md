@@ -18,7 +18,13 @@
 - `Orchestrator` is the only bot loop. The GUI supplies frames and shows the result.
 - `wait_after_ms` is now the pause after the release. Before, a repeated press could reach the game as one long press.
 - The keepalive repeats the last command each 50 ms. Before, it released all buttons.
-- Hunt configs with unknown states, ROIs or methods are rejected at startup
+- Hunt configs with unknown states, ROIs, methods or buttons, or without a shiny check, are rejected at startup
+- Hardware configs with unknown keys or an unknown `console.type` are rejected at startup
+- A stuck state after the starter pick stops the bot (`recovery.on_stuck.no_reset_states`); before, it forced a reset
+- The bot stops when the camera image shows no 3DS screens (`camera_stall_timeout_s`)
+- A dry run does not recover a stuck state
+- Git no longer tracks `config/hardware.yaml`. Copy `config/hardware.example.yaml` to create it.
+- A pre-commit hook checks the C++ method order and the `@param` comments
 
 ### Fixed
 

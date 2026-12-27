@@ -50,6 +50,9 @@ logs/
 # ImGui layout state
 imgui_*.ini
 
+# Local hardware addresses (copy of config/hardware.example.yaml)
+config/hardware.yaml
+
 # OS
 .DS_Store
 Thumbs.db

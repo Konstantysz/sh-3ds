@@ -38,3 +38,18 @@ repos:
       - id: ruff
         args: [--fix]
       - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: cpp-style
+        name: C++ method order and @param comments
+        entry: python tools/check_cpp_style.py src
+        language: python
+        pass_filenames: false
+        files: \.(h|cpp)$|check_cpp_style\.py$
+      - id: cpp-style-self-check
+        name: Self-check of the C++ style check
+        entry: python tools/test_check_cpp_style.py
+        language: python
+        pass_filenames: false
+        files: ^tools/.*check_cpp_style\.py$

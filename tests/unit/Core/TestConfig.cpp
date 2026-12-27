@@ -126,6 +126,12 @@ hunt_name: "Dual Screen Test"
 target_pokemon: "fennekin"
 screen_mode: "dual"
 debounce_frames: 2
+rois:
+  - { name: "starters_area", x: 0.1, y: 0.1, w: 0.2, h: 0.2 }
+  - { name: "bottom_prompt", x: 0.1, y: 0.1, w: 0.2, h: 0.2 }
+shiny_check_state: "starter_pick"
+recovery:
+  on_stuck: { no_reset_states: ["starter_pick"] }
 fsm_states:
   starter_pick:
     top:
@@ -309,7 +315,7 @@ actions:
 shiny_check_state: "summary"
 shiny_check_timeout_ms: 7000
 recovery:
-  on_stuck: { max_retries: 4, resume_state: "resetting", settle_ms: 1500 }
+  on_stuck: { max_retries: 4, resume_state: "resetting", settle_ms: 1500, no_reset_states: ["summary"] }
 )";
 
     SH3DS::Core::UnifiedHuntConfig LoadWith(const std::string &from = "", const std::string &to = "")
@@ -357,4 +363,44 @@ TEST_F(HuntConfigTest, RejectsIncompleteDetectorAndInvalidTimes)
     EXPECT_THROW(LoadWith("method: \"dominant_color\"", "method: \"magic\""), std::runtime_error);
     EXPECT_THROW(LoadWith("  normal_hsv_lower: [12, 60, 90]\n", ""), std::runtime_error);
     EXPECT_THROW(LoadWith("hold_ms: 100", "hold_ms: 0"), std::runtime_error);
+}
+
+TEST_F(HuntConfigTest, RejectsConfigThatDisablesTheShinyCheck)
+{
+    EXPECT_THROW(LoadWith("shiny_check_state: \"summary\"\n", ""), std::runtime_error);
+    EXPECT_THROW(LoadWith("shiny_check_timeout_ms: 7000", "shiny_check_frames: 0"), std::runtime_error);
+    EXPECT_THROW(LoadWith("shiny_check_timeout_ms: 7000", "shiny_check_frames: -1"), std::runtime_error);
+    EXPECT_THROW(LoadWith(", no_reset_states: [\"summary\"]", ""), std::runtime_error);
+    EXPECT_THROW(LoadWith("no_reset_states: [\"summary\"]", "no_reset_states: [\"sumary\"]"), std::runtime_error);
+}
+
+TEST_F(HuntConfigTest, RejectsUnknownButtonName)
+{
+    EXPECT_THROW(LoadWith("buttons: [\"A\"]", "buttons: [\"DPAD_RIGHT\"]"), std::runtime_error);
+}
+
+TEST_F(HuntConfigTest, RejectsUnknownRoiInStateDetection)
+{
+    EXPECT_THROW(
+        LoadWith("summary:\n    top: { roi: \"sprite\"", "summary:\n    top: { roi: \"sprit\""), std::runtime_error);
+}
+
+TEST_F(ConfigTest, LoadHardwareConfig_ThrowsOnUnknownConsoleType)
+{
+    WriteFile(hardwareYaml, "console:\n  type: \"citra\"\n");
+    EXPECT_THROW(SH3DS::Core::LoadHardwareConfig(hardwareYaml), std::runtime_error);
+}
+
+TEST_F(ConfigTest, LoadHardwareConfig_ThrowsOnUnknownKey)
+{
+    for (const auto *yaml : { "orchestrator:\n  dry_rnu: true\n",
+             "orchestator:\n  dry_run: true\n",
+             "camera:\n  url: \"x\"\n",
+             "console:\n  adress: \"x\"\n",
+             "screen_calibration:\n  width: 1\n",
+             "bottom_screen_calibration:\n  width: 1\n" })
+    {
+        WriteFile(hardwareYaml, yaml);
+        EXPECT_THROW(SH3DS::Core::LoadHardwareConfig(hardwareYaml), std::runtime_error) << yaml;
+    }
 }

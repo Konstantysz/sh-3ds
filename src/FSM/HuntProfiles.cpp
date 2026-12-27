@@ -1,6 +1,9 @@
 #include "HuntProfiles.h"
 
+#include <algorithm>
+#include <array>
 #include <stdexcept>
+#include <string_view>
 
 namespace SH3DS::FSM
 {
@@ -88,6 +91,24 @@ namespace SH3DS::FSM
             .maxDurationS = 30,
             .detectionParameters = RequireState(params, "resetting"),
         });
+
+        // The config is validated against its own state list, so an extra entry would pass as a real state.
+        static constexpr std::array<std::string_view, 9> kStates = { "load_game",
+            "game_start",
+            "cutscene_part_1",
+            "starter_pick",
+            "cutscene_part_2",
+            "game_menu",
+            "party_menu",
+            "pokemon_summary",
+            "resetting" };
+        for (const auto &[stateId, unused] : params.stateParams)
+        {
+            if (std::ranges::find(kStates, stateId) == kStates.end())
+            {
+                throw std::runtime_error("HuntProfiles: unknown state '" + stateId + "' in fsm_states");
+            }
+        }
 
         return builder.Build();
     }

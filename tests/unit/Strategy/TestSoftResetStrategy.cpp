@@ -265,15 +265,6 @@ TEST(SoftResetStrategy, TouchActionUsesBottomScreenPixels)
     EXPECT_EQ(decision.command.touch.y, 120);
 }
 
-TEST(SoftResetStrategy, UnknownButtonNameProducesZeroBits)
-{
-    auto config = MakeConfig();
-    config.actions["menu"] = { MakeAction({ "DPAD_RIGHT" }) };
-    SH3DS::Strategy::SoftResetStrategy strategy(config);
-
-    EXPECT_EQ(strategy.Tick("menu", std::chrono::milliseconds(0), std::nullopt).command.buttonsPressed, 0u);
-}
-
 TEST(SoftResetStrategy, ResetAllowsNewHuntAfterAlert)
 {
     SH3DS::Strategy::SoftResetStrategy strategy(MakeConfig());
@@ -288,4 +279,19 @@ TEST(SoftResetStrategy, ResetAllowsNewHuntAfterAlert)
                    .decision.action;
     }
     EXPECT_EQ(last, SH3DS::Core::HuntAction::SendInput);
+}
+
+TEST(SoftResetStrategy, StuckAfterTheStarterPickStopsWithoutInput)
+{
+    auto config = MakeConfig();
+    config.onStuck.noResetStates = { "starter_pick", "cutscene_part_2", "game_menu", "party_menu" };
+
+    for (const auto &state : config.onStuck.noResetStates)
+    {
+        SH3DS::Strategy::SoftResetStrategy strategy(config);
+        strategy.Tick(state, std::chrono::milliseconds(0), std::nullopt);
+        const auto decision = strategy.OnStuck();
+        EXPECT_EQ(decision.decision.action, SH3DS::Core::HuntAction::AlertUncertain) << state;
+        EXPECT_EQ(decision.command.buttonsPressed, 0u) << state;
+    }
 }

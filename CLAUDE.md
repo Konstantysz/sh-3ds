@@ -30,7 +30,7 @@ Requires `VCPKG_ROOT` environment variable pointing to vcpkg installation.
 
 **Files:** Headers are `PascalCase.h`, sources are `PascalCase.cpp`, tests are `TestPascalCase.cpp`. Config files are `snake_case.yaml`.
 
-**Style:** Allman braces, 4-space indent, 120-char line limit, right-aligned pointers (`Type *ptr`). Function definition order in `.cpp` must match declaration order in `.h`.
+**Style:** Allman braces, 4-space indent, 120-char line limit, right-aligned pointers (`Type *ptr`). Function definition order in `.cpp` must match declaration order in `.h`. Each function in a header has one `@param` for each parameter. The pre-commit hook `tools/check_cpp_style.py` checks both rules.
 
 **C++20:** Use concepts, ranges, designated initializers, `std::span`. OpenCV headers use `.hpp` extension (`<opencv2/core.hpp>`).
 
@@ -63,7 +63,7 @@ The render loop calls `Orchestrator`, so no pipeline code may sleep. Time-based 
 - `HuntStrategy` — hunt decisions (`SoftResetStrategy`)
 - `InputAdapter` — 3DS input injection (`Luma3DSInputAdapter`; `MockInputAdapter` for testing)
 
-**Safety rule:** the bot resets a checked Pokemon only after `shiny_check_frames` consecutive `NotShiny` verdicts. Every other outcome stops the bot and calls the user. Never weaken this: a lost shiny cannot be recovered.
+**Safety rule:** the bot resets a checked Pokemon only after `shiny_check_frames` consecutive `NotShiny` verdicts. Every other outcome stops the bot and calls the user. A stuck state in `recovery.on_stuck.no_reset_states` (the states that can hold the starter) also stops the bot. Never weaken this: a lost shiny cannot be recovered.
 
 **Logging:** `Kappa::Logger` macros — `LOG_TRACE/DEBUG/INFO/WARN/ERROR/CRITICAL`.
 

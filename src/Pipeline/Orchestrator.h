@@ -71,7 +71,7 @@ namespace SH3DS::Pipeline
          */
         const PipelineView &ProcessFrame(const Core::Frame &frame);
 
-        /** @brief Does the time-based work: releases held buttons and detects a stalled camera. */
+        /** @brief Does the time-based work: releases held buttons, detects a stalled camera and lost screens. */
         void Poll();
 
         /** @brief True if StartAutomation() can work: a strategy exists, and the 3DS or dry-run is available. */
@@ -107,7 +107,10 @@ namespace SH3DS::Pipeline
         Core::HuntStatistics Stats() const;
 
     private:
-        /** @brief Runs the detector on the configured ROI and stores the result in the view. */
+        /**
+         * @brief Runs the detector on the configured ROI and stores the result in the view.
+         * @param screens Warped screens and ROIs of the current frame.
+         */
         void DetectShiny(const Capture::DualScreenResult &screens);
 
         /** @brief Checks the watchdog and handles stuck states. */
@@ -119,7 +122,10 @@ namespace SH3DS::Pipeline
          */
         void ExecuteDecision(const Strategy::StrategyDecision &strategyDecision);
 
-        /** @brief Stops the automation, saves a screenshot and starts the alarm. */
+        /**
+         * @brief Stops the automation, saves a screenshot and starts the alarm.
+         * @param reason Text for StopReason() and the log.
+         */
         void StopAndCallUser(const std::string &reason);
 
         /** @brief Saves the statistics, except in dry-run mode. */
@@ -148,6 +154,7 @@ namespace SH3DS::Pipeline
 
         std::chrono::steady_clock::time_point sessionStart;             ///< When the automation started
         std::chrono::steady_clock::time_point lastFrameAt;              ///< When the last frame arrived
+        std::chrono::steady_clock::time_point lastScreensAt;            ///< When a frame last showed both screens
         std::chrono::steady_clock::time_point settleUntil;              ///< Frames are not evaluated before this time
         std::optional<std::chrono::steady_clock::time_point> releaseAt; ///< When to release the held buttons
     };

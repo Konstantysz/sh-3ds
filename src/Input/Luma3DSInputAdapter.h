@@ -36,18 +36,34 @@ namespace SH3DS::Input
     class Luma3DSInputAdapter : public InputAdapter
     {
     public:
-        /** @brief Factory. Call Connect() before sending input. */
-        static std::unique_ptr<InputAdapter> CreateLuma3DSInputAdapter(const Core::ConsoleConfig &config);
-
-        ~Luma3DSInputAdapter() override;
+        /**
+         * @brief Constructs a disconnected adapter.
+         * @param configArg Console settings.
+         */
+        explicit Luma3DSInputAdapter(Core::ConsoleConfig configArg);
 
         Luma3DSInputAdapter(const Luma3DSInputAdapter &) = delete;
         Luma3DSInputAdapter &operator=(const Luma3DSInputAdapter &) = delete;
 
-        /** @brief Opens a UDP socket and sets the default send destination. */
+        ~Luma3DSInputAdapter() override;
+
+        /**
+         * @brief Factory. Call Connect() before sending input.
+         * @param config Console settings.
+         */
+        static std::unique_ptr<InputAdapter> CreateLuma3DSInputAdapter(const Core::ConsoleConfig &config);
+
+        /**
+         * @brief Opens a UDP socket and sets the default send destination.
+         * @param address IPv4 address of the 3DS.
+         * @param port UDP port.
+         */
         bool Connect(const std::string &address, uint16_t port = 4950) override;
 
-        /** @brief Encodes cmd into a 20-byte packet and sends via UDP. Thread-safe. */
+        /**
+         * @brief Encodes cmd into a 20-byte packet and sends via UDP. Thread-safe.
+         * @param cmd Input state to send.
+         */
         bool Send(const InputCommand &cmd) override;
 
         /** @brief Sends a fully-released packet (active-low: all bits = 1). */
@@ -60,12 +76,16 @@ namespace SH3DS::Input
         std::string Describe() const override;
 
     private:
-        explicit Luma3DSInputAdapter(Core::ConsoleConfig configArg);
-
-        /** @brief Sends cmd. Caller must hold sendMutex. */
+        /**
+         * @brief Sends cmd. Caller must hold sendMutex.
+         * @param cmd Input state to send.
+         */
         bool SendLocked(const InputCommand &cmd);
 
-        /** @brief Background thread: repeats lastCommand every keepaliveIntervalMs. */
+        /**
+         * @brief Background thread: repeats lastCommand every keepaliveIntervalMs.
+         * @param stopToken Ends the loop.
+         */
         void KeepaliveLoop(std::stop_token stopToken);
 
         Core::ConsoleConfig config;   ///< Copy of config passed to factory.

@@ -68,6 +68,7 @@ namespace SH3DS::Core
         int maxRetries = 5;      ///< Forced soft resets without a completed encounter before the bot aborts
         std::string resumeState; ///< FSM state after a forced soft reset (empty = initial state)
         int settleMs = 2000;     ///< Time after the forced soft reset during which the FSM ignores frames
+        std::vector<std::string> noResetStates; ///< Stuck in these states: stop, because a reset can lose a shiny
     };
 
     /**

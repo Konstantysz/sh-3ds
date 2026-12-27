@@ -70,6 +70,7 @@ namespace SH3DS::Pipeline
         {
             return view;
         }
+        lastScreensAt = now;
 
         // Correct the full top image before ROI extraction so that Gray World white balance sees the
         // complete scene. The bottom screen stays as it is: the shiny detector needs the original colors.
@@ -123,6 +124,10 @@ namespace SH3DS::Pipeline
         {
             StopAndCallUser(std::format("no camera frame for {} s", config.cameraStallTimeoutS));
         }
+        else if (running && now - lastScreensAt > std::chrono::seconds(config.cameraStallTimeoutS))
+        {
+            StopAndCallUser(std::format("no 3DS screens in the camera image for {} s", config.cameraStallTimeoutS));
+        }
     }
 
     bool Orchestrator::CanAutomate() const
@@ -147,6 +152,7 @@ namespace SH3DS::Pipeline
         const auto now = std::chrono::steady_clock::now();
         sessionStart = now;
         lastFrameAt = now;
+        lastScreensAt = now;
         settleUntil = {};
         running = true;
         LOG_INFO("Automation started: {} (dry_run={})", strategy->Describe(), config.dryRun);
@@ -249,6 +255,13 @@ namespace SH3DS::Pipeline
     {
         if (!fsm->IsStuck())
         {
+            return;
+        }
+
+        // A dry run sends no reset, so the game does not move. Keep the FSM in step with it.
+        if (config.dryRun)
+        {
+            LOG_DEBUG("Watchdog: FSM stuck in state '{}' (dry run, no recovery)", fsm->GetCurrentState());
             return;
         }
 

@@ -111,6 +111,7 @@ namespace SH3DS::FSM
          * @param tree The CXXStateTree instance.
          * @param initialState The initial state ID.
          * @param debounceFrames The debounce frame count.
+         * @param screenMode Single or dual screen detection.
          * @param stateConfigs The state configurations.
          */
         explicit CXXStateTreeFSM(std::unique_ptr<CXXStateTree::StateTree> tree,
@@ -140,7 +141,7 @@ namespace SH3DS::FSM
         /**
          * @brief Evaluates the template match for a given ROI.
          * @param roi The ROI to evaluate.
-         * @param stateDetectionParameters The detection parameters.
+         * @param roiDetectionParameters The detection parameters.
          * @return double The template match score.
          */
         double EvaluateTemplateMatch(const cv::Mat &roi, const Core::RoiDetectionParams &roiDetectionParameters) const;
@@ -148,7 +149,7 @@ namespace SH3DS::FSM
         /**
          * @brief Evaluates the color histogram for a given ROI.
          * @param roi The ROI to evaluate.
-         * @param stateDetectionParameters The detection parameters.
+         * @param roiDetectionParameters The detection parameters.
          * @return double The color histogram score.
          */
         double EvaluateColorHistogram(const cv::Mat &roi, const Core::RoiDetectionParams &roiDetectionParameters) const;
@@ -162,7 +163,10 @@ namespace SH3DS::FSM
         /** @brief Returns 1.0 if a new Drop+Raise pair has completed since last transition, else 0.0. */
         double EvaluateIntensityEvent() const;
 
-        /** @brief Computes the average normalised V-channel value [0,1] from a BGR ROI. */
+        /**
+         * @brief Computes the average normalised V-channel value [0,1] from a BGR ROI.
+         * @param roi BGR image.
+         */
         double ComputeAverageV(const cv::Mat &roi) const;
 
         /**

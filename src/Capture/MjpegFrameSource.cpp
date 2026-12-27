@@ -108,6 +108,11 @@ namespace SH3DS::Capture
         return "MjpegFrameSource(" + uri + ")";
     }
 
+    std::unique_ptr<FrameSource> MjpegFrameSource::CreateMjpegFrameSource(const Core::CameraConfig &config)
+    {
+        return std::make_unique<MjpegFrameSource>(config);
+    }
+
     bool MjpegFrameSource::OpenCapture()
     {
         // The timeouts must be open() parameters: VideoCapture::set() has no effect before open().
@@ -152,11 +157,6 @@ namespace SH3DS::Capture
         isOpen = false;
         permanentlyFailed = true;
         return false;
-    }
-
-    std::unique_ptr<FrameSource> MjpegFrameSource::CreateMjpegFrameSource(const Core::CameraConfig &config)
-    {
-        return std::make_unique<MjpegFrameSource>(config);
     }
 
 } // namespace SH3DS::Capture

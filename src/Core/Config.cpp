@@ -1,5 +1,6 @@
 #include "Config.h"
 
+#include "Input/InputCommand.h"
 #include "Kappa/Logger.h"
 
 #include <yaml-cpp/yaml.h>
@@ -8,6 +9,7 @@
 #include <cctype>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace SH3DS::Core
 {
@@ -19,6 +21,21 @@ namespace SH3DS::Core
                 return static_cast<char>(std::tolower(ch));
             });
             return value;
+        }
+
+        /// A misspelled key would silently give the default value, for example send input instead of a dry run.
+        void RejectUnknownKeys(const YAML::Node &node,
+            const std::string &path,
+            std::initializer_list<std::string_view> knownKeys)
+        {
+            for (const auto &entry : node)
+            {
+                const auto key = entry.first.as<std::string>();
+                if (std::ranges::find(knownKeys, key) == knownKeys.end())
+                {
+                    throw std::runtime_error("Config: unknown key '" + path + key + "'");
+                }
+            }
         }
 
         ScreenMode ParseScreenMode(const YAML::Node &node, const std::string &context)
@@ -200,7 +217,13 @@ namespace SH3DS::Core
                     {
                         for (const auto &btn : actionNode["buttons"])
                         {
-                            action.buttons.push_back(btn.as<std::string>());
+                            const auto name = btn.as<std::string>();
+                            if (!Input::ParseButtonName(name))
+                            {
+                                throw std::runtime_error(
+                                    "Config: actions." + stateName + ": unknown button '" + name + "'");
+                            }
+                            action.buttons.push_back(name);
                         }
                     }
                     action.holdMs = actionNode["hold_ms"].as<int>(120);
@@ -265,19 +288,51 @@ namespace SH3DS::Core
                     throw std::runtime_error("Config: " + path + ": unknown FSM state '" + state + "'");
                 }
             };
+            // Without a check state or a frame count, the bot would reset a Pokemon that it did not check.
+            if (config.shinyCheckState.empty())
+            {
+                throw std::runtime_error("Config: missing required field 'shiny_check_state'");
+            }
+            if (config.shinyCheckFrames < 1)
+            {
+                throw std::runtime_error("Config: shiny_check_frames must be >= 1");
+            }
+            if (config.onStuck.noResetStates.empty())
+            {
+                throw std::runtime_error("Config: missing required field 'recovery.on_stuck.no_reset_states'");
+            }
+
             requireState(config.shinyCheckState, "shiny_check_state");
             requireState(config.onStuck.resumeState, "recovery.on_stuck.resume_state");
+            for (const auto &state : config.onStuck.noResetStates)
+            {
+                requireState(state, "recovery.on_stuck.no_reset_states");
+            }
             for (const auto &[state, stateActions] : config.actions)
             {
                 requireState(state, "actions");
             }
 
-            const auto &roi = config.shinyDetector.roi;
-            const bool roiKnown = std::any_of(
-                config.rois.begin(), config.rois.end(), [&roi](const RoiDefinition &def) { return def.name == roi; });
-            if (!config.shinyDetector.method.empty() && !roiKnown)
+            const auto requireRoi = [&config](const std::string &roi, const std::string &path) {
+                if (std::ranges::none_of(config.rois, [&roi](const RoiDefinition &def) { return def.name == roi; }))
+                {
+                    throw std::runtime_error("Config: " + path + ": unknown ROI '" + roi + "'");
+                }
+            };
+            for (const auto &[state, params] : config.fsmParams.stateParams)
             {
-                throw std::runtime_error("Config: shiny_detector.roi: unknown ROI '" + roi + "'");
+                if (params.top)
+                {
+                    requireRoi(params.top->roi, "fsm_states." + state + ".top");
+                }
+                if (params.bottom)
+                {
+                    requireRoi(params.bottom->roi, "fsm_states." + state + ".bottom");
+                }
+            }
+            if (!config.shinyDetector.method.empty())
+            {
+                requireRoi(config.shinyDetector.roi, "shiny_detector.roi");
             }
         }
     } // namespace
@@ -295,9 +350,19 @@ namespace SH3DS::Core
         }
 
         HardwareConfig config;
+        RejectUnknownKeys(
+            root, "", { "camera", "console", "screen_calibration", "bottom_screen_calibration", "orchestrator" });
 
         if (auto camera = root["camera"])
         {
+            RejectUnknownKeys(camera,
+                "camera.",
+                { "type",
+                    "uri",
+                    "reconnect_delay_ms",
+                    "max_reconnect_attempts",
+                    "grab_timeout_ms",
+                    "rotation_degrees" });
             config.camera.type = camera["type"].as<std::string>(config.camera.type);
             config.camera.uri = camera["uri"].as<std::string>("");
             config.camera.reconnectDelayMs = camera["reconnect_delay_ms"].as<int>(config.camera.reconnectDelayMs);
@@ -315,7 +380,12 @@ namespace SH3DS::Core
 
         if (auto console = root["console"])
         {
+            RejectUnknownKeys(console, "console.", { "type", "ip", "port", "keepalive_interval_ms" });
             config.console.type = console["type"].as<std::string>(config.console.type);
+            if (config.console.type != "luma3ds")
+            {
+                throw std::runtime_error("Config: console.type: unknown type '" + config.console.type + "'");
+            }
             config.console.ip = console["ip"].as<std::string>("");
             config.console.port = console["port"].as<uint16_t>(config.console.port);
             config.console.keepaliveIntervalMs =
@@ -328,6 +398,7 @@ namespace SH3DS::Core
 
         if (auto calib = root["screen_calibration"])
         {
+            RejectUnknownKeys(calib, "screen_calibration.", { "target_width", "target_height" });
             config.screenCalibration.targetWidth = calib["target_width"].as<int>(config.screenCalibration.targetWidth);
             config.screenCalibration.targetHeight =
                 calib["target_height"].as<int>(config.screenCalibration.targetHeight);
@@ -335,6 +406,7 @@ namespace SH3DS::Core
 
         if (auto bottomCalib = root["bottom_screen_calibration"])
         {
+            RejectUnknownKeys(bottomCalib, "bottom_screen_calibration.", { "target_width", "target_height" });
             ScreenCalibrationConfig bottom;
             bottom.targetWidth = bottomCalib["target_width"].as<int>(kBottomScreenWidth);
             bottom.targetHeight = bottomCalib["target_height"].as<int>(kBottomScreenHeight);
@@ -343,6 +415,15 @@ namespace SH3DS::Core
 
         if (auto orch = root["orchestrator"])
         {
+            RejectUnknownKeys(orch,
+                "orchestrator.",
+                { "target_fps",
+                    "camera_stall_timeout_s",
+                    "dry_run",
+                    "log_level",
+                    "log_file",
+                    "log_rotation_mb",
+                    "log_max_files" });
             config.orchestrator.targetFps = orch["target_fps"].as<double>(config.orchestrator.targetFps);
             config.orchestrator.cameraStallTimeoutS =
                 orch["camera_stall_timeout_s"].as<int>(config.orchestrator.cameraStallTimeoutS);
@@ -440,6 +521,10 @@ namespace SH3DS::Core
                 config.onStuck.maxRetries = onStuck["max_retries"].as<int>(config.onStuck.maxRetries);
                 config.onStuck.resumeState = onStuck["resume_state"].as<std::string>("");
                 config.onStuck.settleMs = onStuck["settle_ms"].as<int>(config.onStuck.settleMs);
+                for (const auto &state : onStuck["no_reset_states"])
+                {
+                    config.onStuck.noResetStates.push_back(state.as<std::string>());
+                }
             }
         }
 

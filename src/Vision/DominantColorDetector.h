@@ -21,6 +21,7 @@ namespace SH3DS::Vision
 
         /**
          * @brief Detects shiny status from a single ROI frame.
+         * @param pokemonRoi BGR image of the Pokemon sprite.
          */
         Core::ShinyResult Detect(const cv::Mat &pokemonRoi) const override;
 

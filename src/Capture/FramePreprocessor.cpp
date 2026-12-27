@@ -116,31 +116,6 @@ namespace SH3DS::Capture
         }
     }
 
-    Core::ROISet FramePreprocessor::ExtractRois(const cv::Mat &warpedImage,
-        const Core::ScreenCalibrationConfig &calib) const
-    {
-        Core::ROISet rois;
-        for (const auto &roiDef : roiDefs)
-        {
-            int x = static_cast<int>(std::round(roiDef.x * calib.targetWidth));
-            int y = static_cast<int>(std::round(roiDef.y * calib.targetHeight));
-            int w = static_cast<int>(std::round(roiDef.w * calib.targetWidth));
-            int h = static_cast<int>(std::round(roiDef.h * calib.targetHeight));
-
-            x = std::max(0, std::min(x, calib.targetWidth - 1));
-            y = std::max(0, std::min(y, calib.targetHeight - 1));
-            w = std::min(w, calib.targetWidth - x);
-            h = std::min(h, calib.targetHeight - y);
-
-            if (w > 0 && h > 0)
-            {
-                // Clone to give caller independent ownership (sub-regions share memory with source)
-                rois[roiDef.name] = warpedImage(cv::Rect(x, y, w, h)).clone();
-            }
-        }
-        return rois;
-    }
-
     void FramePreprocessor::SetFixedCorners(std::array<cv::Point2f, 4> corners)
     {
         if (CornersEqual(calibration.corners, corners))
@@ -166,6 +141,31 @@ namespace SH3DS::Capture
         }
         bottomCalibration->corners = corners;
         bottomWarpMatrix = CalculateWarpMatrix(*bottomCalibration);
+    }
+
+    Core::ROISet FramePreprocessor::ExtractRois(const cv::Mat &warpedImage,
+        const Core::ScreenCalibrationConfig &calib) const
+    {
+        Core::ROISet rois;
+        for (const auto &roiDef : roiDefs)
+        {
+            int x = static_cast<int>(std::round(roiDef.x * calib.targetWidth));
+            int y = static_cast<int>(std::round(roiDef.y * calib.targetHeight));
+            int w = static_cast<int>(std::round(roiDef.w * calib.targetWidth));
+            int h = static_cast<int>(std::round(roiDef.h * calib.targetHeight));
+
+            x = std::max(0, std::min(x, calib.targetWidth - 1));
+            y = std::max(0, std::min(y, calib.targetHeight - 1));
+            w = std::min(w, calib.targetWidth - x);
+            h = std::min(h, calib.targetHeight - y);
+
+            if (w > 0 && h > 0)
+            {
+                // Clone to give caller independent ownership (sub-regions share memory with source)
+                rois[roiDef.name] = warpedImage(cv::Rect(x, y, w, h)).clone();
+            }
+        }
+        return rois;
     }
 
     void FramePreprocessor::RecalculateWarpMatrix()

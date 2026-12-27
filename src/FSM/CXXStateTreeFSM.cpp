@@ -57,20 +57,6 @@ namespace SH3DS::FSM
             std::move(stateTree), initialState, debounceFrames, screenMode, std::move(stateConfigs)));
     }
 
-    CXXStateTreeFSM::CXXStateTreeFSM(std::unique_ptr<CXXStateTree::StateTree> tree,
-        std::string initialState,
-        int debounceFrames,
-        Core::ScreenMode screenMode,
-        std::vector<StateConfig> stateConfigs)
-        : tree(std::move(tree)),
-          initialState(std::move(initialState)),
-          debounceFrames(debounceFrames),
-          screenMode(screenMode),
-          stateConfigs(std::move(stateConfigs))
-    {
-        Reset();
-    }
-
     std::optional<Core::StateTransition> CXXStateTreeFSM::Update(const Core::ROISet &topRois,
         const SH3DS::Core::ROISet &bottomRois)
     {
@@ -221,6 +207,20 @@ namespace SH3DS::FSM
     const std::vector<Core::StateTransition> &CXXStateTreeFSM::GetTransitionHistory() const
     {
         return transitionHistory;
+    }
+
+    CXXStateTreeFSM::CXXStateTreeFSM(std::unique_ptr<CXXStateTree::StateTree> tree,
+        std::string initialState,
+        int debounceFrames,
+        Core::ScreenMode screenMode,
+        std::vector<StateConfig> stateConfigs)
+        : tree(std::move(tree)),
+          initialState(std::move(initialState)),
+          debounceFrames(debounceFrames),
+          screenMode(screenMode),
+          stateConfigs(std::move(stateConfigs))
+    {
+        Reset();
     }
 
     CXXStateTreeFSM::DetectionResult CXXStateTreeFSM::DetectBestCandidateState(const Core::ROISet &topRois,
@@ -435,19 +435,6 @@ namespace SH3DS::FSM
         return halfRange > 0.0 ? 1.0 - 0.5 * (distance / halfRange) : 1.0;
     }
 
-    double CXXStateTreeFSM::ComputeAverageV(const cv::Mat &roi) const
-    {
-        if (roi.empty())
-        {
-            return 0.0;
-        }
-
-        cv::Mat hsv;
-        cv::cvtColor(roi, hsv, cv::COLOR_BGR2HSV);
-        cv::Scalar meanVal = cv::mean(hsv);
-        return meanVal[2] / 255.0;
-    }
-
     void CXXStateTreeFSM::AdvanceIntensityDetectors(const Core::ROISet &topRois)
     {
         for (const auto &sc : stateConfigs)
@@ -502,6 +489,19 @@ namespace SH3DS::FSM
             }
         }
         return 0.0;
+    }
+
+    double CXXStateTreeFSM::ComputeAverageV(const cv::Mat &roi) const
+    {
+        if (roi.empty())
+        {
+            return 0.0;
+        }
+
+        cv::Mat hsv;
+        cv::cvtColor(roi, hsv, cv::COLOR_BGR2HSV);
+        cv::Scalar meanVal = cv::mean(hsv);
+        return meanVal[2] / 255.0;
     }
 
     void CXXStateTreeFSM::RecordTransition(const Core::StateTransition &transition)

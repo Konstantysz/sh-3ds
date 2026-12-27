@@ -26,6 +26,9 @@ namespace SH3DS::Strategy
 
         /**
          * @brief Evaluate the current game state and decide what to do next.
+         * @param currentState Current FSM state identifier.
+         * @param timeInState How long the FSM has been in this state.
+         * @param shinyResult Shiny detection result, if available.
          */
         StrategyDecision Tick(const Core::GameState &currentState,
             std::chrono::milliseconds timeInState,
@@ -55,18 +58,17 @@ namespace SH3DS::Strategy
         /** @brief True while the check screen shows a Pokemon that has no confirmed verdict. */
         bool IsShinyCheckPending() const;
 
-        /** @brief Counts an uncertain encounter and stops all input until Reset(). */
+        /**
+         * @brief Counts an uncertain encounter and stops all input until Reset().
+         * @param reason Why the user must check the Pokemon.
+         */
         StrategyDecision HaltUncertain(const std::string &reason);
 
         /**
          * @brief Builds an InputCommand from a list of button names.
+         * @param buttons Button names to press together.
          */
         Input::InputCommand BuildInputCommand(const std::vector<std::string> &buttons) const;
-
-        /**
-         * @brief Maps a button name string to its bitmask value.
-         */
-        uint32_t ButtonNameToBit(const std::string &name) const;
 
         Core::HuntConfig config;                              ///< Hunt configuration
         Core::HuntStatistics stats;                           ///< Statistics since the last Reset()

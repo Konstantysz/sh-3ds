@@ -50,7 +50,7 @@ namespace SH3DS::Strategy
 
             // Only a repeated positive match of the normal colors permits a reset.
             const bool confirmed =
-                verdict != Core::ShinyVerdict::Uncertain && candidateCount >= std::max(1, config.shinyCheckFrames);
+                verdict != Core::ShinyVerdict::Uncertain && candidateCount >= config.shinyCheckFrames;
             if (!confirmed)
             {
                 if (timeInState >= delay + std::chrono::milliseconds(config.shinyCheckTimeoutMs))
@@ -158,6 +158,11 @@ namespace SH3DS::Strategy
         {
             return HaltUncertain("stuck on the check screen without a verdict");
         }
+        // The FSM can lag behind the game, so this Pokemon may be on screen and unchecked.
+        if (std::ranges::find(config.onStuck.noResetStates, lastState) != config.onStuck.noResetStates.end())
+        {
+            return HaltUncertain("stuck in state '" + lastState + "' after the starter pick");
+        }
 
         // The counter restarts only after a completed encounter. A state change is not progress:
         // each recovery changes the state.
@@ -225,39 +230,12 @@ namespace SH3DS::Strategy
         Input::InputCommand cmd;
         for (const auto &btn : buttons)
         {
-            cmd.buttonsPressed |= ButtonNameToBit(btn);
+            // The config loader rejects unknown names.
+            if (const auto button = Input::ParseButtonName(btn))
+            {
+                cmd.buttonsPressed |= static_cast<uint32_t>(*button);
+            }
         }
         return cmd;
-    }
-
-    uint32_t SoftResetStrategy::ButtonNameToBit(const std::string &name) const
-    {
-        if (name == "A")
-            return static_cast<uint32_t>(Input::Button::A);
-        if (name == "B")
-            return static_cast<uint32_t>(Input::Button::B);
-        if (name == "SELECT")
-            return static_cast<uint32_t>(Input::Button::Select);
-        if (name == "START")
-            return static_cast<uint32_t>(Input::Button::Start);
-        if (name == "D_RIGHT")
-            return static_cast<uint32_t>(Input::Button::DRight);
-        if (name == "D_LEFT")
-            return static_cast<uint32_t>(Input::Button::DLeft);
-        if (name == "D_UP")
-            return static_cast<uint32_t>(Input::Button::DUp);
-        if (name == "D_DOWN")
-            return static_cast<uint32_t>(Input::Button::DDown);
-        if (name == "R")
-            return static_cast<uint32_t>(Input::Button::R);
-        if (name == "L")
-            return static_cast<uint32_t>(Input::Button::L);
-        if (name == "X")
-            return static_cast<uint32_t>(Input::Button::X);
-        if (name == "Y")
-            return static_cast<uint32_t>(Input::Button::Y);
-
-        LOG_WARN("Unknown button name: {}", name);
-        return 0;
     }
 } // namespace SH3DS::Strategy

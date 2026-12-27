@@ -17,7 +17,7 @@
 
 1. Connect the power supply.
 2. Open the Rosalina menu (L + Down + Select). Go to Miscellaneous options and start InputRedirection.
-3. Write the 3DS address and the camera address in `config/hardware.yaml`.
+3. Copy `config/hardware.example.yaml` to `config/hardware.yaml`. Write the 3DS address and the camera address in the copy.
 
 ## Trial 1: watch only
 
@@ -50,4 +50,6 @@ The bot stops and plays the alarm in these cases:
 - It found a shiny.
 - It cannot give a safe verdict. Look at the Pokemon yourself before you click **Start**.
 - It forced five resets without a completed encounter.
+- A state after the starter pick lasted too long. Look at the Pokemon yourself before you click **Start**.
 - The camera gave no frame for 60 seconds.
+- The camera image showed no 3DS screens for 60 seconds.

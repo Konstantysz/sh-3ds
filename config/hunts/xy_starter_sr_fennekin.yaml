@@ -218,3 +218,5 @@ recovery:
     max_retries: 5             # Forced resets without a completed encounter before the bot stops
     resume_state: "resetting"
     settle_ms: 2000            # Ignore frames while the screens go black
+    # The player can have the starter here. A stuck state stops the bot instead of a reset.
+    no_reset_states: ["starter_pick", "cutscene_part_2", "game_menu", "party_menu"]

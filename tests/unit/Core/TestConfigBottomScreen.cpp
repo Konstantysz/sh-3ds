@@ -36,7 +36,6 @@ bottom_screen_calibration:
   target_height: 240
 orchestrator:
   target_fps: 12.0
-  watchdog_timeout_s: 120
   dry_run: true
 )";
 
@@ -65,7 +64,6 @@ screen_calibration:
   target_height: 240
 orchestrator:
   target_fps: 12.0
-  watchdog_timeout_s: 120
   dry_run: true
 )";
 
@@ -94,7 +92,6 @@ bottom_screen_calibration:
   target_width: 320
 orchestrator:
   target_fps: 12.0
-  watchdog_timeout_s: 120
   dry_run: true
 )";
 

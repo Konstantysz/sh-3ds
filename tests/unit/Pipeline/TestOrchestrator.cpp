@@ -388,3 +388,43 @@ TEST_F(OrchestratorTest, WorksWithoutDetectorStrategyAndInput)
     EXPECT_NO_THROW(orchestrator.ProcessFrame(MakeFrame()));
     EXPECT_NO_THROW(orchestrator.Poll());
 }
+
+TEST_F(OrchestratorTest, StopsWhenTheScreensAreNeverFound)
+{
+    config.cameraStallTimeoutS = 1;
+    auto fsmOwned = std::make_unique<StubFSM>();
+    // No corners: the preprocessor finds no screens.
+    SH3DS::Pipeline::Orchestrator orchestrator(nullptr,
+        std::make_unique<SH3DS::Capture::FramePreprocessor>(
+            SH3DS::Core::ScreenCalibrationConfig{}, std::vector<SH3DS::Core::RoiDefinition>{}),
+        std::move(fsmOwned),
+        nullptr,
+        std::make_unique<StubStrategy>(),
+        nullptr,
+        [this] {
+            config.dryRun = true;
+            return config;
+        }());
+    ASSERT_TRUE(orchestrator.StartAutomation());
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    orchestrator.ProcessFrame(MakeFrame()); // the camera still delivers frames
+    orchestrator.Poll();
+
+    EXPECT_FALSE(orchestrator.IsAutomationRunning());
+    EXPECT_NE(orchestrator.StopReason().find("no 3DS screens"), std::string::npos);
+}
+
+TEST_F(OrchestratorTest, DryRunDoesNotRecoverAStuckState)
+{
+    config.dryRun = true;
+    auto orchestrator = Make();
+    ASSERT_TRUE(orchestrator->StartAutomation());
+    fsm->currentState = "cutscene";
+    fsm->stuck = true;
+    orchestrator->ProcessFrame(MakeFrame());
+
+    EXPECT_TRUE(orchestrator->IsAutomationRunning());
+    EXPECT_EQ(fsm->currentState, "cutscene");
+    EXPECT_EQ(orchestrator->Stats().watchdogRecoveries, 0u);
+}

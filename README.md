@@ -43,7 +43,7 @@ The state graph is C++ code in `src/FSM/HuntProfiles.cpp`. The YAML files give t
 
 ## Safety rule
 
-The bot resets a checked Pokémon only after `shiny_check_frames` consecutive `NotShiny` verdicts. In all other cases it stops and calls the user. A lost shiny cannot be recovered.
+The bot resets a checked Pokémon only after `shiny_check_frames` consecutive `NotShiny` verdicts. In all other cases it stops and calls the user. It also stops, and does not reset, when the game is stuck after the starter pick. A lost shiny cannot be recovered.
 
 ---
 
@@ -82,6 +82,8 @@ Other configure presets: `ninja-debug-asan`, `visual-studio`, `rpi-cross`.
 The bot rejects unknown state, ROI and method names at startup.
 
 ### `config/hardware.yaml`
+
+Copy `config/hardware.example.yaml` to `config/hardware.yaml`. Git ignores the copy, so your addresses stay on your computer.
 
 ```yaml
 camera:
