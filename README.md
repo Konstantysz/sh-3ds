@@ -51,7 +51,7 @@ The bot resets a checked Pokémon only after `shiny_check_frames` consecutive `N
 
 - A C++20 compiler. The Ninja presets use `clang++`.
 - CMake ≥ 3.25 and Ninja
-- vcpkg with `VCPKG_ROOT` set. The first configure builds OpenCV and takes a long time.
+- vcpkg with `VCPKG_ROOT` set. Its clone must contain the `builtin-baseline` commit of `vcpkg.json`. The first configure builds OpenCV and takes a long time.
 - A 3DS with Luma3DS. InputRedirection does not work in DS mode.
 - A camera that serves MJPEG over HTTP, for example a phone with IP Webcam
 
