@@ -2,13 +2,14 @@ name: Build and Unit Tests
 
 on:
   push:
-    branches: [ main, dev ]  # a pull request can read only the caches of its base branch
+    branches: [ main, dev ]  # seeds the caches that new pull requests can read
   pull_request:
 
 jobs:
   build:
     name: Build and run unit tests
-    runs-on: windows-latest
+    # Pinned. The newest MSVC library on windows-latest needs a newer clang than the image has.
+    runs-on: windows-2022
 
     steps:
       - name: Checkout repository
@@ -23,6 +24,7 @@ jobs:
       - name: Set up vcpkg at the pinned baseline
         id: vcpkg
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $baseline = (Get-Content vcpkg.json | ConvertFrom-Json).'builtin-baseline'
           $root = "$env:RUNNER_TEMP\vcpkg"
           git clone https://github.com/microsoft/vcpkg $root
@@ -48,15 +50,17 @@ jobs:
             vcpkg-${{ runner.os }}-
 
       - name: Configure (builds the missing vcpkg packages)
+        id: configure
         run: cmake --preset ninja-debug
 
-      # Saved here, so a compile error or a failed test does not lose the packages.
+      # Saved here, so a compile error or a failed test does not lose the packages. A failed configure saves
+      # under a "partial" key, so that a later complete run can still save under the exact key.
       - name: Save vcpkg packages
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.configure.outcome != 'skipped' && steps.cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.vcpkg.outputs.archives }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}${{ steps.configure.outcome == 'failure' && format('-partial-{0}', github.run_id) || '' }}
 
       - name: Build
         run: cmake --build --preset ninja-debug
